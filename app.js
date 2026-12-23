@@ -1068,11 +1068,19 @@ function apriControllo(i) {
   const m = codaModuli[i];
   // Se nel frattempo la scheda nuova è stata creata (es. dal C1), il C2 va sulla stessa scheda.
   if (typeof m.scelta === "string" && m.scelta.startsWith("nuovo")) {
-    // Solo il modulo "gemello" (il C2 dopo il C1, o il contrario) dello stesso bambino, se il nome torna ancora.
+    // Il modulo "gemello" (il C2 dopo il C1, o il contrario) può andare sulla scheda appena creata,
+    // ma solo se è una sola e solo se lo confermi: potrebbero essere due bambini con lo stesso nome.
     const k = chiaveNome(m.dati.bambino);
-    const creata = k ? schedeCreateOra.get(k) : null;
-    const b = creata ? trovaBambino(creata.scheda) : null;
-    if (b && creata.tipo !== m.dati.tipo && chiaveNome(`${b.cognome} ${b.nome}`) === k) m.scelta = b.scheda;
+    const candidate = (k ? schedeCreateOra.get(k) || [] : [])
+      .filter(c => c.tipo !== m.dati.tipo)
+      .map(c => trovaBambino(c.scheda))
+      .filter(b => b && chiaveNome(`${b.cognome} ${b.nome}`) === k);
+    if (candidate.length === 1) {
+      const b = candidate[0];
+      if (confirm(`Il modulo ${m.dati.tipo} di ${m.dati.bambino} va sulla scheda appena creata?\n\n` +
+          `${b.cognome} ${b.nome} (${NOME_GRUPPO[b.gruppo]}, ${b.extra ? "Extra" : NOME_ANNO[b.anno]})\n\n` +
+          "OK = sì, è lo stesso bambino.\nAnnulla = no, crea un'altra scheda nuova.")) m.scelta = b.scheda;
+    }
   }
   const vecchio = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
   if (typeof m.scelta === "number" && !vecchio) {
@@ -1082,17 +1090,20 @@ function apriControllo(i) {
   }
   riempiModulo(applicaModulo(vecchio, m));
   moduloInControllo = i;
-  mostraBannerCarica(m, !vecchio);
+  mostraBannerCarica(m, vecchio);
   evidenziaDaControllare(m);
   apriPagina(vecchio ? `modifica-${vecchio.scheda}` : "aggiungi");
 }
 
-function mostraBannerCarica(m, nuova) {
+function mostraBannerCarica(m, vecchio) {
   const d = m.dati;
   const letti = codaModuli.filter(x => !x.errore);
   const parti = [
     el("h2", null, `Modulo ${d.tipo} (${letti.indexOf(m) + 1} di ${letti.length})`),
-    el("p", null, `Nel PDF: ${d.bambino || "nome mancante"}.` + (nuova ? " Scheda nuova: scegli l'anno qui sotto." : "")),
+    el("p", null, `Nel PDF: ${d.bambino || "nome mancante"}.`),
+    el("p", { class: "forte" }, vecchio
+      ? `Salvo sulla scheda di ${vecchio.cognome} ${vecchio.nome} (${NOME_GRUPPO[vecchio.gruppo]}, ${vecchio.extra ? "Extra" : NOME_ANNO[vecchio.anno]}).`
+      : "Scheda nuova: scegli l'anno qui sotto."),
     el("p", null, d.tipo === "C1"
       ? "Dal C1 ho preso telefoni, allergie, intolleranze e patologie."
       : "Dal C2 ho preso farmaci e farmaci da banco."),
@@ -1663,7 +1674,7 @@ modulo.addEventListener("submit", async evento => {
   if (moduloInControllo !== null && codaModuli[moduloInControllo]) {
     const m = codaModuli[moduloInControllo];
     const k = chiaveNome(m.dati.bambino);
-    if (nuovo && k) schedeCreateOra.set(k, { scheda: bambino.scheda, tipo: m.dati.tipo });
+    if (nuovo && k) schedeCreateOra.set(k, [...(schedeCreateOra.get(k) || []), { scheda: bambino.scheda, tipo: m.dati.tipo }]);
     m.stato = "salvato";
     m.scelta = bambino.scheda;
     codaModuli.forEach(collegaModulo); // il C2 dello stesso bambino trova la scheda appena creata

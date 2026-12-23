@@ -63,7 +63,7 @@ const ModuliPdf = (() => {
       if (c === "(") return { s: this.stringaLetterale() };
       if (c === "<") {
         const fine = s.indexOf(">", this.i);
-        if (fine < 0) throw new Error("stringa non chiusa");
+        if (fine < 0) { this.i = s.length; throw new Error("stringa non chiusa"); }
         let hex = s.slice(this.i + 1, fine).replace(/[^0-9a-fA-F]/g, "");
         if (hex.length % 2) hex += "0";
         let b = "";
@@ -170,7 +170,13 @@ const ModuliPdf = (() => {
       const numero = Number(m[1]);
       const lettore = new Lettore(s, cerca.lastIndex);
       let v;
-      try { v = lettore.valore(); } catch (e) { continue; }
+      try { v = lettore.valore(); } catch (e) {
+        budget.letti += Math.max(1, lettore.i - cerca.lastIndex);
+        if (budget.letti > LIMITE_LETTURA) throw new ErrorePdf("troppo-grande");
+        continue;
+      }
+      budget.letti += Math.max(1, lettore.i - cerca.lastIndex);
+      if (budget.letti > LIMITE_LETTURA) throw new ErrorePdf("troppo-grande");
       lettore.saltaSpazi();
       let flusso = null;
       if (s.startsWith("stream", lettore.i)) {
@@ -208,7 +214,7 @@ const ModuliPdf = (() => {
             ultima = posizione;
             const lettore = new Lettore(testo, v.First + posizione);
             try { oggetti.set(n, { v: lettore.valore(), flusso: null }); } catch (e) { /* salta */ }
-            budget.letti += Math.max(0, lettore.i - (v.First + posizione));
+            budget.letti += Math.max(1, lettore.i - (v.First + posizione));
             if (budget.letti > LIMITE_LETTURA || oggetti.size > LIMITE_OGGETTI) throw new ErrorePdf("troppo-grande");
           }
         } catch (e) {
@@ -231,7 +237,7 @@ const ModuliPdf = (() => {
 
   function testoPdf(x) {
     if (!x || typeof x.s !== "string") return "";
-    const b = x.s;
+    const b = x.s.slice(0, 10000);
     if (b.charCodeAt(0) === 0xfe && b.charCodeAt(1) === 0xff) {
       let o = "";
       for (let i = 2; i + 1 < b.length; i += 2) o += String.fromCharCode((b.charCodeAt(i) << 8) | b.charCodeAt(i + 1));
@@ -283,7 +289,12 @@ const ModuliPdf = (() => {
       const nome = t === null ? prefisso : (prefisso ? `${prefisso}.${t}` : t);
       const tipo = d.FT ? (risolvi(d.FT) || {}).n : ereditato.tipo;
       const v = d.V !== undefined ? d.V : ereditato.v;
-      const figli = risolvi(d.Kids);
+      let figli = risolvi(d.Kids);
+      if (Array.isArray(figli)) {
+        visite += figli.length;
+        if (visite > 20000) throw new ErrorePdf("troppo-grande");
+        figli = figli.slice(0, 500);
+      }
       if (Array.isArray(figli) && figli.some(k => { const f = risolvi(k); return f && f.T !== undefined; })) {
         figli.forEach(k => visita(k, nome, { tipo, v }, profondita + 1));
         return;
