@@ -163,6 +163,10 @@ const ModuliPdf = (() => {
     const budget = { usati: 0, letti: 0 };
     const LIMITE_LETTURA = 120 * 1024 * 1024; // caratteri letti in tutto dentro i flussi di oggetti
     const LIMITE_OGGETTI = 200000;
+    // Controllo "chiuso": se il conto non è un numero valido, si rifiuta il file.
+    const controllaBudget = () => {
+      if (!(budget.letti <= LIMITE_LETTURA) || !(oggetti.size <= LIMITE_OGGETTI)) throw new ErrorePdf("troppo-grande");
+    };
     const cerca = /(\d+)[\x00\t\n\f\r ]+(\d+)[\x00\t\n\f\r ]+obj(?=[\x00\t\n\f\r <[(/%]|$)/g;
     let m;
     while ((m = cerca.exec(s))) {
@@ -172,11 +176,11 @@ const ModuliPdf = (() => {
       let v;
       try { v = lettore.valore(); } catch (e) {
         budget.letti += Math.max(1, lettore.i - cerca.lastIndex);
-        if (budget.letti > LIMITE_LETTURA) throw new ErrorePdf("troppo-grande");
+        controllaBudget();
         continue;
       }
       budget.letti += Math.max(1, lettore.i - cerca.lastIndex);
-      if (budget.letti > LIMITE_LETTURA) throw new ErrorePdf("troppo-grande");
+      controllaBudget();
       lettore.saltaSpazi();
       let flusso = null;
       if (s.startsWith("stream", lettore.i)) {
@@ -198,10 +202,11 @@ const ModuliPdf = (() => {
         cerca.lastIndex = lettore.i;
       }
       oggetti.set(numero, { v, flusso });
-      if (oggetti.size > LIMITE_OGGETTI) throw new ErrorePdf("troppo-grande");
+      controllaBudget();
 
       // Oggetti compressi dentro un "flusso di oggetti".
-      if (flusso && v && v.Type && v.Type.n === "ObjStm" && Number.isInteger(v.N) && v.N > 0 && v.N < 100000) {
+      if (flusso && v && v.Type && v.Type.n === "ObjStm" && Number.isInteger(v.N) && v.N > 0 && v.N < 100000 &&
+          Number.isInteger(v.First) && v.First >= 0) {
         try {
           const testo = binario(await decomprimi(flusso, v, budget));
           const indice = new Lettore(testo);
@@ -215,7 +220,7 @@ const ModuliPdf = (() => {
             const lettore = new Lettore(testo, v.First + posizione);
             try { oggetti.set(n, { v: lettore.valore(), flusso: null }); } catch (e) { /* salta */ }
             budget.letti += Math.max(1, lettore.i - (v.First + posizione));
-            if (budget.letti > LIMITE_LETTURA || oggetti.size > LIMITE_OGGETTI) throw new ErrorePdf("troppo-grande");
+            controllaBudget();
           }
         } catch (e) {
           if (e instanceof ErrorePdf) throw e;
@@ -265,15 +270,29 @@ const ModuliPdf = (() => {
     const valore = (v, profondita = 0) => {
       v = risolvi(v);
       if (v === undefined || v === null) return "";
-      if (v.s !== undefined) return testoPdf(v).slice(0, 5000);
+      if (v.s !== undefined) return decodifica(v).slice(0, 5000);
       if (v.n !== undefined) return v.n.slice(0, 200);
-      if (Array.isArray(v) && profondita < 2) return v.slice(0, 50).map(x => valore(x, profondita + 1)).join(", ").slice(0, 5000);
+      if (Array.isArray(v) && profondita < 2) {
+        let out = "";
+        for (const x of v.slice(0, 50)) {
+          if (out.length >= 5000) break;
+          out += (out ? ", " : "") + valore(x, profondita + 1);
+        }
+        return out.slice(0, 5000);
+      }
       return "";
     };
     const campi = new Map();
     const visti = new Set();
     const vistiOggetti = new WeakSet();
     let visite = 0;
+    let caratteri = 0;
+    const decodifica = x => {
+      const t = testoPdf(x);
+      caratteri += t.length;
+      if (!(caratteri <= 2000000)) throw new ErrorePdf("troppo-grande");
+      return t;
+    };
     const visita = (rif, prefisso, ereditato, profondita) => {
       if (++visite > 20000) throw new ErrorePdf("troppo-grande");
       if (profondita > 30) return;
@@ -285,7 +304,7 @@ const ModuliPdf = (() => {
       if (!d || typeof d !== "object" || Array.isArray(d)) return;
       if (vistiOggetti.has(d)) return;
       vistiOggetti.add(d);
-      const t = d.T !== undefined ? testoPdf(risolvi(d.T)) : null;
+      const t = d.T !== undefined ? decodifica(risolvi(d.T)).slice(0, 300) : null;
       const nome = t === null ? prefisso : (prefisso ? `${prefisso}.${t}` : t);
       const tipo = d.FT ? (risolvi(d.FT) || {}).n : ereditato.tipo;
       const v = d.V !== undefined ? d.V : ereditato.v;
