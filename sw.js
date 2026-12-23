@@ -3,7 +3,7 @@
 // Ad ogni aggiornamento dell'app cambiare VERSIONE: alla riapertura successiva l'app si aggiorna.
 "use strict";
 
-const VERSIONE = "schede-v8";
+const VERSIONE = "schede-v9";
 const FILE = [
   "./",
   "index.html",
