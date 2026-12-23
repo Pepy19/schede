@@ -562,7 +562,24 @@ function attesaDopoErrori(errori) {
 // L'attesa scende solo con il tempo passato davvero sulla schermata del PIN
 // (performance.now), quindi spostare l'orologio del telefono non serve a saltarla.
 // Se l'app viene chiusa, alla riapertura l'attesa riparte da dove era rimasta.
-async function rispettaAttesa() {
+// Un solo conto alla rovescia alla volta: nella pagina (promessa condivisa)
+// e tra finestre diverse (Web Locks), così l'attesa non scende più in fretta.
+let attesaInCorso = null;
+function rispettaAttesa() {
+  if (!attesaInCorso) {
+    attesaInCorso = (async () => {
+      if ((Number((await Cassaforte.leggiTentativi()).attesaRestante) || 0) <= 0) return;
+      tastierinoAttivo(false);
+      messaggioPin("Troppi tentativi. Attendi…", false);
+      if (navigator.locks && navigator.locks.request) await navigator.locks.request("attesa-pin", contaAttesa);
+      else await contaAttesa();
+    })().finally(() => { attesaInCorso = null; });
+  }
+  return attesaInCorso;
+}
+
+async function contaAttesa() {
+  // Rileggo DOPO aver preso il lucchetto: un'altra finestra può aver già consumato l'attesa.
   let restante = Number((await Cassaforte.leggiTentativi()).attesaRestante) || 0;
   if (restante <= 0) return;
   tastierinoAttivo(false);
