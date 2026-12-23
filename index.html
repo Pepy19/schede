@@ -30,24 +30,18 @@
         <circle cx="146" cy="13" r="9"/>
         <circle cx="168" cy="31" r="8"/>
       </g>
-      <!-- Lucchetto -->
+      <!-- Lucchetto (solo per il passaggio una tantum dalla versione con PIN) -->
       <g id="lucchetto" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
         <rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="currentColor" stroke="none"/>
         <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
-      </g>
-      <!-- Ingranaggio -->
-      <g id="ingranaggio" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="3.2"/>
-        <path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M5.5 18.5l1.9-1.9M16.6 7.4l1.9-1.9"/>
-        <circle cx="12" cy="12" r="6.6"/>
       </g>
     </defs>
   </svg>
 
   <!-- Striscia "modalità prova" (solo sul PC di casa via Wi-Fi, senza HTTPS) -->
-  <p id="striscia-prova" class="striscia-prova" hidden>Modalità prova: dati inventati, senza PIN</p>
+  <p id="striscia-prova" class="striscia-prova" hidden>Modalità prova: dati inventati, le modifiche non vengono salvate</p>
 
-  <!-- ================= Schermata PIN ================= -->
+  <!-- ================= Schermata PIN (solo per il passaggio una tantum) ================= -->
   <main id="vista-pin" class="vista-pin" hidden>
     <div class="pin-contenuto">
       <svg class="pin-icona" viewBox="0 0 24 24" aria-hidden="true"><use href="#lucchetto"/></svg>
@@ -81,14 +75,6 @@
       <div class="riga-titolo">
         <h1>Schede</h1>
         <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
-        <div class="tasti-testata">
-          <button id="tasto-blocca" type="button" class="tasto-icona" aria-label="Blocca l'app">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lucchetto"/></svg>
-          </button>
-          <button id="tasto-impostazioni" type="button" class="tasto-icona" aria-label="Impostazioni">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ingranaggio"/></svg>
-          </button>
-        </div>
       </div>
 
       <div class="scelta-gruppo" role="group" aria-label="Scegli il gruppo">
@@ -134,72 +120,151 @@
   <main id="vista-scheda" hidden>
     <header class="testata testata-scheda">
       <div class="riga-titolo">
-        <button type="button" class="indietro" data-torna>‹ Elenco</button>
+        <button type="button" class="indietro" data-indietro>‹ Elenco</button>
         <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+        <button id="tasto-modifica" type="button" class="tasto-testo">Modifica</button>
       </div>
     </header>
     <div id="scheda"></div>
   </main>
 
-  <!-- ================= Aggiungi bambino (versione semplice) ================= -->
+  <!-- ================= Aggiungi / Modifica bambino ================= -->
   <main id="vista-modulo" hidden>
     <header class="testata testata-scheda">
       <div class="riga-titolo">
-        <button type="button" class="indietro" data-torna>‹ Annulla</button>
+        <button id="tasto-annulla" type="button" class="indietro">‹ Annulla</button>
         <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
       </div>
     </header>
-    <form id="modulo-bambino" class="pagina" novalidate>
-      <h1 class="nome-grande">Aggiungi bambino</h1>
 
-      <label class="campo">
-        <span>Nome</span>
-        <input name="nome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
-      </label>
-      <label class="campo">
-        <span>Cognome</span>
-        <input name="cognome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
-      </label>
+    <form id="modulo-bambino" class="pagina modulo" novalidate>
+      <h1 id="titolo-modulo" class="nome-grande">Aggiungi bambino</h1>
 
-      <fieldset class="scelte">
-        <legend>Gruppo</legend>
-        <label class="scelta gruppo-branco"><input type="radio" name="gruppo" value="branco"> Branco</label>
-        <label class="scelta gruppo-cerchio"><input type="radio" name="gruppo" value="cerchio"> Cerchio</label>
-      </fieldset>
+      <!-- Foto + nome -->
+      <section class="sezione-modulo">
+        <div class="riga-foto">
+          <label for="file-foto" id="anteprima-foto" class="foto foto-modulo" aria-label="Scegli la foto"></label>
+          <div class="tasti-foto">
+            <label for="file-foto" class="tasto-secondario">Scegli foto</label>
+            <button id="togli-foto" type="button" class="tasto-secondario" hidden>Togli foto</button>
+            <p class="nota-piccola">Resta solo su questo telefono.</p>
+          </div>
+          <input id="file-foto" class="nascosto" type="file" accept="image/*" tabindex="-1">
+        </div>
 
-      <fieldset class="scelte scelte-anni">
-        <legend>Anno</legend>
-        <label class="scelta anno-3"><input type="radio" name="anno" value="3"> Terzo</label>
-        <label class="scelta anno-2"><input type="radio" name="anno" value="2"> Secondo</label>
-        <label class="scelta anno-1"><input type="radio" name="anno" value="1"> Primo</label>
-      </fieldset>
+        <label class="campo">
+          <span>Nome</span>
+          <input name="nome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+        </label>
+        <label class="campo">
+          <span>Cognome</span>
+          <input name="cognome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+        </label>
 
-      <p id="errore-modulo" class="errore-modulo" role="alert" hidden></p>
-      <button type="submit" class="tasto-grande">Salva</button>
-      <p class="nota">Allergie, farmaci, telefoni e foto si potranno aggiungere nella prossima tappa.</p>
+        <fieldset class="scelte">
+          <legend>Gruppo</legend>
+          <label class="scelta gruppo-branco"><input type="radio" name="gruppo" value="branco"> Branco</label>
+          <label class="scelta gruppo-cerchio"><input type="radio" name="gruppo" value="cerchio"> Cerchio</label>
+        </fieldset>
+
+        <fieldset class="scelte scelte-tre">
+          <legend>Anno</legend>
+          <label class="scelta anno-3"><input type="radio" name="anno" value="3"> Terzo</label>
+          <label class="scelta anno-2"><input type="radio" name="anno" value="2"> Secondo</label>
+          <label class="scelta anno-1"><input type="radio" name="anno" value="1"> Primo</label>
+        </fieldset>
+      </section>
+
+      <!-- Telefoni -->
+      <section class="sezione-modulo">
+        <h2>Telefoni</h2>
+        <label class="campo">
+          <span>Mamma</span>
+          <input name="mamma" type="tel" inputmode="tel" autocomplete="off" placeholder="Si può lasciare vuoto">
+        </label>
+        <label class="campo">
+          <span>Papà</span>
+          <input name="papa" type="tel" inputmode="tel" autocomplete="off" placeholder="Si può lasciare vuoto">
+        </label>
+      </section>
+
+      <!-- Allergie -->
+      <section class="sezione-modulo">
+        <h2>Allergie</h2>
+        <fieldset class="scelte scelte-tre scelte-stato">
+          <legend class="nascosto">Allergie</legend>
+          <label class="scelta stato-si pericolo"><input type="radio" name="allergie-stato" value="si"> Sì</label>
+          <label class="scelta stato-nessuna"><input type="radio" name="allergie-stato" value="nessuna"> Nessuna</label>
+          <label class="scelta stato-manca"><input type="radio" name="allergie-stato" value="non_compilato"> Non compilato</label>
+        </fieldset>
+        <div id="dettagli-allergie" class="dettagli-stato" hidden>
+          <div id="elenco-allergie"></div>
+          <button type="button" class="tasto-aggiungi-voce" data-aggiungi="allergie">+ Aggiungi allergia</button>
+        </div>
+      </section>
+
+      <!-- Intolleranze -->
+      <section class="sezione-modulo">
+        <h2>Intolleranze ed esigenze alimentari</h2>
+        <fieldset class="scelte scelte-tre scelte-stato">
+          <legend class="nascosto">Intolleranze ed esigenze alimentari</legend>
+          <label class="scelta stato-si"><input type="radio" name="intolleranze-stato" value="si"> Sì</label>
+          <label class="scelta stato-nessuna"><input type="radio" name="intolleranze-stato" value="nessuna"> Nessuna</label>
+          <label class="scelta stato-manca"><input type="radio" name="intolleranze-stato" value="non_compilato"> Non compilato</label>
+        </fieldset>
+        <label id="dettagli-intolleranze" class="campo dettagli-stato" hidden>
+          <span>Quali, e cosa evitare</span>
+          <textarea name="intolleranze-testo" rows="3"></textarea>
+        </label>
+      </section>
+
+      <!-- Patologie -->
+      <section class="sezione-modulo">
+        <h2>Patologie da segnalare</h2>
+        <fieldset class="scelte scelte-tre scelte-stato">
+          <legend class="nascosto">Patologie da segnalare</legend>
+          <label class="scelta stato-si"><input type="radio" name="patologie-stato" value="si"> Sì</label>
+          <label class="scelta stato-nessuna"><input type="radio" name="patologie-stato" value="nessuna"> Nessuna</label>
+          <label class="scelta stato-manca"><input type="radio" name="patologie-stato" value="non_compilato"> Non compilato</label>
+        </fieldset>
+        <label id="dettagli-patologie" class="campo dettagli-stato" hidden>
+          <span>Quali</span>
+          <textarea name="patologie-testo" rows="3"></textarea>
+        </label>
+      </section>
+
+      <!-- Farmaci (prescritti): Tappa 5 -->
+      <section class="sezione-modulo">
+        <h2>Farmaci</h2>
+        <p class="nota">I farmaci si compilano nella prossima tappa.</p>
+      </section>
+
+      <!-- Farmaci da banco -->
+      <section class="sezione-modulo">
+        <h2>Farmaci da banco</h2>
+        <fieldset class="scelte scelte-tre scelte-stato">
+          <legend class="nascosto">Farmaci da banco</legend>
+          <label class="scelta stato-si"><input type="radio" name="dabanco-stato" value="autorizzati"> Autorizzati</label>
+          <label class="scelta stato-nessuna"><input type="radio" name="dabanco-stato" value="non_autorizzati"> Non autorizzati</label>
+          <label class="scelta stato-manca"><input type="radio" name="dabanco-stato" value="non_compilato"> Non compilato</label>
+        </fieldset>
+        <div id="dettagli-dabanco" class="dettagli-stato" hidden>
+          <div id="elenco-dabanco"></div>
+          <button type="button" class="tasto-aggiungi-voce" data-aggiungi="dabanco">+ Aggiungi farmaco da banco</button>
+        </div>
+      </section>
+
+      <button id="tasto-elimina" type="button" class="tasto-elimina" hidden>Elimina bambino</button>
+
+      <!-- Salva: sempre visibile in basso -->
+      <div class="barra-salva">
+        <p id="errore-modulo" class="errore-modulo" role="alert" hidden></p>
+        <button type="submit" class="tasto-grande">Salva</button>
+      </div>
     </form>
   </main>
 
-  <!-- ================= Impostazioni ================= -->
-  <main id="vista-impostazioni" hidden>
-    <header class="testata testata-scheda">
-      <div class="riga-titolo">
-        <button type="button" class="indietro" data-torna>‹ Elenco</button>
-        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
-      </div>
-    </header>
-    <div class="pagina">
-      <h1 class="nome-grande">Impostazioni</h1>
-      <section class="blocco">
-        <h2>PIN</h2>
-        <p>L'app si blocca da sola dopo 5 minuti che non la usi.</p>
-        <button id="tasto-cambia-pin" type="button" class="tasto-grande">Cambia PIN</button>
-        <p id="esito-impostazioni" class="esito" role="status"></p>
-      </section>
-    </div>
-  </main>
-
-  <script src="cassaforte.js"></script>
+  <script src="archivio.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

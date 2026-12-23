@@ -1,19 +1,19 @@
-// Schede Mediche – Tappa 3: PIN e dati cifrati sul telefono, aggiungi bambino (semplice).
+// Schede Mediche – Tappa 4: senza PIN, scheda completa, modifica, elimina, foto.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
-// L'elenco dei bambini: esiste in chiaro solo in memoria mentre l'app è sbloccata.
+// L'elenco dei bambini (salvato solo sul telefono, vedi archivio.js).
 let bambini = [];
 
 // L'app gira sul PC di casa (prove) e non su GitHub?
 const inLocale = /^(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(location.hostname);
 
-// Modalità prova: sul PC di casa via Wi-Fi (senza HTTPS) la cifratura non è disponibile,
-// quindi si vedono i dati inventati senza PIN e senza salvare niente.
-const modoProva = inLocale && !(window.isSecureContext && window.crypto && crypto.subtle);
+// Modalità prova: sul PC di casa via Wi-Fi (senza HTTPS) si vedono i dati inventati
+// e le modifiche non vengono salvate.
+const modoProva = inLocale && !window.isSecureContext;
 
-const MINUTI_BLOCCO = 5;
 const LUNGHEZZA_PIN = 6;
+const LATO_FOTO = 400; // pixel: la foto viene ritagliata quadrata e rimpicciolita
 
 const ANNI = [
   { numero: 3, titolo: "Terzo anno" },
@@ -33,15 +33,14 @@ const viste = {
   pin: document.getElementById("vista-pin"),
   elenco: document.getElementById("vista-elenco"),
   scheda: document.getElementById("vista-scheda"),
-  modulo: document.getElementById("vista-modulo"),
-  impostazioni: document.getElementById("vista-impostazioni")
+  modulo: document.getElementById("vista-modulo")
 };
 const contenitoreElenco = document.getElementById("elenco");
 const contenitoreScheda = document.getElementById("scheda");
 const campoCerca = document.getElementById("campo-cerca");
 const tastiGruppo = document.querySelectorAll(".scelta-gruppo button");
-let scorrimentoElenco = null; // null = nessuna pagina aperta dall'elenco
-let appAperta = false;        // true = sbloccata (o modalità prova)
+let scorrimentoElenco = 0;
+let appAperta = false; // true quando i dati sono caricati
 
 // ---------- Gruppo scelto (si salva solo "branco" o "cerchio", nessun dato dei bambini) ----------
 
@@ -80,7 +79,7 @@ function el(tag, attributi, ...figli) {
 
 // "Nicolò" -> "nicolo": per cercare senza badare a maiuscole e accenti.
 function semplifica(testo) {
-  return String(testo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  return String(testo || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 
 function confrontaNomi(a, b) {
@@ -102,6 +101,15 @@ function iniziali(b) {
   return ((b.nome || "").charAt(0) + (b.cognome || "").charAt(0)).toUpperCase();
 }
 
+// Solo foto fatte dall'app (JPEG in "data:"), mai indirizzi esterni.
+function fotoValida(foto) {
+  return typeof foto === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(foto);
+}
+
+function contenutoFoto(foto, testoIniziali) {
+  return fotoValida(foto) ? el("img", { src: foto, alt: "" }) : testoIniziali;
+}
+
 function etichettaAnno(b) {
   return el("span", { class: `etichetta-anno anno-${b.anno}` }, NOME_ANNO[b.anno]);
 }
@@ -109,11 +117,13 @@ function etichettaGruppo(b) {
   return el("span", { class: `etichetta-gruppo ${b.gruppo}` }, NOME_GRUPPO[b.gruppo]);
 }
 
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+
 // ---------- Schermata principale ----------
 
 function rigaBambino(b, conDettagli) {
   return el("li", null,
-    el("button", { class: "riga", type: "button", onclick: () => apriScheda(b.scheda) },
+    el("button", { class: "riga", type: "button", onclick: () => apriPagina(`scheda-${b.scheda}`) },
       el("span", { class: "nome" }, el("span", { class: "cognome" }, b.cognome), " ", b.nome),
       haAllergie(b) ? el("span", { class: "segno-allergie" }, "⚠ Allergie") : null,
       conDettagli ? el("span", { class: "dettagli" }, etichettaGruppo(b), etichettaAnno(b)) : null
@@ -165,10 +175,8 @@ function mostraElenco() {
     contenitoreElenco.append(sezione);
   }
 
-  if (!modoProva) {
-    contenitoreElenco.append(el("button", { type: "button", class: "tasto-aggiungi", onclick: () => apriPagina("aggiungi") },
-      "+ Aggiungi bambino"));
-  }
+  contenitoreElenco.append(el("button", { type: "button", class: "tasto-aggiungi", onclick: () => apriPagina("aggiungi") },
+    "+ Aggiungi bambino"));
 }
 
 // ---------- Scheda del bambino ----------
@@ -220,7 +228,7 @@ function bloccoAllergie(b) {
   }
   return el("section", { class: "blocco allergie-si" },
     el("h2", null, "⚠ Allergie"),
-    a.elenco.map(x => el("div", { class: "allergia" },
+    (a.elenco || []).map(x => el("div", { class: "allergia" },
       el("p", { class: "cosa" }, x.cosa),
       voce("Sintomi", x.sintomi),
       voce("Cosa fare", x.cosaFare)
@@ -232,7 +240,7 @@ function bloccoTesto(titolo, dato) {
   const d = dato || { stato: "non_compilato" };
   return el("section", { class: "blocco" },
     el("h2", null, titolo),
-    d.stato === "si" ? el("p", null, d.testo) : testoStato(d.stato)
+    d.stato === "si" ? el("p", { class: "testo-libero" }, d.testo) : testoStato(d.stato)
   );
 }
 
@@ -243,7 +251,7 @@ function bloccoFarmaci(b) {
   }
   return el("section", { class: "blocco" },
     el("h2", null, "Farmaci"),
-    f.elenco.map(x => el("div", { class: "farmaco" },
+    (f.elenco || []).map(x => el("div", { class: "farmaco" },
       el("p", { class: "nome-farmaco" }, x.nome),
       x.documentazione !== "completa"
         ? el("div", { class: "avviso-rosso", role: "alert" },
@@ -276,7 +284,7 @@ function bloccoDaBanco(b) {
   return el("section", { class: "blocco" },
     titolo,
     el("p", { class: "stato nessuna" }, "✅ Autorizzati"),
-    d.elenco.map(x => el("div", { class: "farmaco" },
+    (d.elenco || []).map(x => el("div", { class: "farmaco" },
       el("h3", null, x.farmaco),
       voce("Per cosa", x.perCosa),
       voce("Dose", x.dose),
@@ -285,18 +293,20 @@ function bloccoDaBanco(b) {
   );
 }
 
-function mostraScheda(numero) {
-  const b = bambini.find(x => x.scheda === numero);
-  if (!b) { location.hash = ""; return; }
+function trovaBambino(numero) {
+  return bambini.find(x => x.scheda === numero);
+}
 
+function mostraScheda(b) {
   // La scheda prende i colori del gruppo del bambino (utile se arrivi dalla ricerca).
   document.body.dataset.gruppo = b.gruppo;
 
   contenitoreScheda.replaceChildren(
     el("h1", { class: "nome-grande" }, `${b.nome} ${b.cognome}`),
     el("div", { class: "contatti" },
-      // Riquadro foto: per ora le iniziali. La foto dalla galleria arriva con PIN e cifratura.
-      el("div", { class: "foto", role: "img", "aria-label": `Foto di ${b.nome}: non ancora inserita` }, iniziali(b)),
+      el("div", { class: `foto${fotoValida(b.foto) ? " con-foto" : ""}`, role: "img",
+        "aria-label": fotoValida(b.foto) ? `Foto di ${b.nome}` : `Foto di ${b.nome}: non inserita` },
+        contenutoFoto(b.foto, iniziali(b))),
       el("div", { class: "tasti-tel" },
         tastoTelefono("Mamma", b.mamma),
         tastoTelefono("Papà", b.papa)
@@ -311,19 +321,28 @@ function mostraScheda(numero) {
 }
 
 // ---------- Navigazione tra le pagine (funziona anche lo scorrimento "indietro" di Safari) ----------
-// Indirizzi: "" = elenco, "#scheda-N", "#aggiungi", "#impostazioni".
+// Indirizzi: "" = elenco, "#scheda-N", "#aggiungi", "#modifica-N".
+// Ogni pagina aperta dall'app ricorda quanti passi la separano dall'elenco.
+
+function profondita() {
+  return (history.state && history.state.profondita) || 0;
+}
 
 function apriPagina(nome) {
-  scorrimentoElenco = window.scrollY;
-  location.hash = nome;
+  if (!location.hash) scorrimentoElenco = window.scrollY;
+  history.pushState({ profondita: profondita() + 1 }, "", `#${nome}`);
+  aggiornaVista();
 }
-function apriScheda(numero) {
-  apriPagina(`scheda-${numero}`);
+
+function indietro() {
+  if (profondita() > 0) history.back();
+  else vaiAllElenco();
 }
-function tornaAllElenco() {
-  // Se la pagina è stata aperta dall'elenco torno indietro, altrimenti vado all'elenco.
-  if (scorrimentoElenco !== null) history.back();
-  else location.hash = "";
+
+function vaiAllElenco() {
+  const passi = profondita();
+  if (passi > 0) history.go(-passi);
+  else { history.replaceState(null, "", location.pathname + location.search); aggiornaVista(); }
 }
 
 function mostraVista(nome) {
@@ -335,24 +354,33 @@ function aggiornaVista() {
 
   const hash = location.hash;
   const scheda = hash.match(/^#scheda-(\d+)$/);
-  if (scheda) {
-    mostraScheda(Number(scheda[1]));
+  const modifica = hash.match(/^#modifica-(\d+)$/);
+
+  if (scheda && trovaBambino(Number(scheda[1]))) {
+    mostraScheda(trovaBambino(Number(scheda[1])));
     mostraVista("scheda");
     window.scrollTo(0, 0);
-  } else if (hash === "#aggiungi" && !modoProva) {
-    preparaModulo();
+  } else if (modifica && trovaBambino(Number(modifica[1]))) {
+    // Se si torna qui (es. con "avanti"), il modulo riparte dai dati salvati.
+    if (moduloPer !== Number(modifica[1])) riempiModulo(trovaBambino(Number(modifica[1])));
     mostraVista("modulo");
-    window.scrollTo(0, 0);
-  } else if (hash === "#impostazioni" && !modoProva) {
-    document.body.dataset.gruppo = gruppoAttivo;
-    document.getElementById("esito-impostazioni").textContent = "";
-    mostraVista("impostazioni");
-    window.scrollTo(0, 0);
+    if (!viste.modulo.dataset.aperto) window.scrollTo(0, 0);
+    viste.modulo.dataset.aperto = "1";
+  } else if (hash === "#aggiungi") {
+    if (moduloPer !== "nuovo") riempiModulo(null);
+    mostraVista("modulo");
+    if (!viste.modulo.dataset.aperto) window.scrollTo(0, 0);
+    viste.modulo.dataset.aperto = "1";
   } else {
+    if (hash) history.replaceState(null, "", location.pathname + location.search);
     document.body.dataset.gruppo = gruppoAttivo;
+    mostraElenco();
     mostraVista("elenco");
     window.scrollTo(0, scorrimentoElenco || 0);
-    scorrimentoElenco = null;
+  }
+  if (!/^#(aggiungi|modifica-\d+)$/.test(location.hash)) {
+    moduloPer = null;
+    delete viste.modulo.dataset.aperto;
   }
 }
 
@@ -360,75 +388,335 @@ function aggiornaVista() {
 
 async function salvaDati() {
   if (modoProva) return;
-  await Cassaforte.salva({ versione: 1, bambini });
+  await Archivio.salva({ bambini });
 }
 
-// ---------- Aggiungi bambino (versione semplice) ----------
+// ---------- Modulo: aggiungi / modifica ----------
 
 const modulo = document.getElementById("modulo-bambino");
 const erroreModulo = document.getElementById("errore-modulo");
+const titoloModulo = document.getElementById("titolo-modulo");
+const anteprimaFoto = document.getElementById("anteprima-foto");
+const fileFoto = document.getElementById("file-foto");
+const tastoTogliFoto = document.getElementById("togli-foto");
+const tastoElimina = document.getElementById("tasto-elimina");
 
-function preparaModulo() {
-  document.body.dataset.gruppo = gruppoAttivo;
+let moduloPer = null;      // "nuovo", oppure il numero di scheda in modifica
+let fotoModulo = null;     // foto attuale nel modulo (data URL) o null
+let fotoInCorso = false; // una foto è in preparazione
+let fotografiaIniziale = ""; // per capire se ci sono modifiche non salvate
+
+// Elenchi ripetibili: allergie e farmaci da banco.
+const CAMPI_RIPETIBILI = {
+  allergie: {
+    contenitore: document.getElementById("elenco-allergie"),
+    titolo: "Allergia",
+    campi: [
+      { nome: "cosa", etichetta: "Allergia a", tipo: "input", segnaposto: "Es. arachidi, puntura d'ape" },
+      { nome: "sintomi", etichetta: "Sintomi", tipo: "textarea" },
+      { nome: "cosaFare", etichetta: "Cosa fare", tipo: "textarea" }
+    ]
+  },
+  dabanco: {
+    contenitore: document.getElementById("elenco-dabanco"),
+    titolo: "Farmaco da banco",
+    campi: [
+      { nome: "farmaco", etichetta: "Quale farmaco", tipo: "input" },
+      { nome: "perCosa", etichetta: "Per cosa", tipo: "input" },
+      { nome: "dose", etichetta: "Dose", tipo: "input" },
+      { nome: "controindicazioni", etichetta: "Controindicazioni", tipo: "textarea" }
+    ]
+  }
+};
+
+function aggiungiVoce(tipo, valori) {
+  const def = CAMPI_RIPETIBILI[tipo];
+  const voce = el("div", { class: "voce-ripetibile" },
+    el("div", { class: "testa-voce" },
+      el("span", { class: "titolo-voce" }, def.titolo),
+      el("button", { type: "button", class: "tasto-togli", onclick: () => { voce.remove(); numeraVoci(tipo); } }, "Togli")
+    ),
+    def.campi.map(c => {
+      const campo = c.tipo === "textarea"
+        ? el("textarea", { rows: 2, "data-campo": c.nome })
+        : el("input", { type: "text", autocomplete: "off", "data-campo": c.nome, placeholder: c.segnaposto });
+      campo.value = (valori && valori[c.nome]) || "";
+      return el("label", { class: "campo" }, el("span", null, c.etichetta), campo);
+    })
+  );
+  def.contenitore.append(voce);
+  numeraVoci(tipo);
+  return voce;
+}
+
+function numeraVoci(tipo) {
+  const def = CAMPI_RIPETIBILI[tipo];
+  const voci = def.contenitore.querySelectorAll(".voce-ripetibile");
+  voci.forEach((v, i) => {
+    v.querySelector(".titolo-voce").textContent = voci.length > 1 ? `${def.titolo} ${i + 1}` : def.titolo;
+  });
+}
+
+function leggiVoci(tipo) {
+  const def = CAMPI_RIPETIBILI[tipo];
+  return [...def.contenitore.querySelectorAll(".voce-ripetibile")]
+    .map(v => Object.fromEntries(def.campi.map(c =>
+      [c.nome, v.querySelector(`[data-campo="${c.nome}"]`).value.trim()])))
+    .filter(x => Object.values(x).some(Boolean)); // le voci tutte vuote non contano
+}
+
+// Mostra o nasconde i dettagli in base alle scelte (Sì / Autorizzati).
+function aggiornaDettagli() {
+  const v = nome => modulo.elements[nome].value;
+  document.getElementById("dettagli-allergie").hidden = v("allergie-stato") !== "si";
+  document.getElementById("dettagli-intolleranze").hidden = v("intolleranze-stato") !== "si";
+  document.getElementById("dettagli-patologie").hidden = v("patologie-stato") !== "si";
+  document.getElementById("dettagli-dabanco").hidden = v("dabanco-stato") !== "autorizzati";
+  // Con "Sì" o "Autorizzati" c'è sempre almeno una voce da compilare.
+  if (v("allergie-stato") === "si" && !CAMPI_RIPETIBILI.allergie.contenitore.children.length) aggiungiVoce("allergie");
+  if (v("dabanco-stato") === "autorizzati" && !CAMPI_RIPETIBILI.dabanco.contenitore.children.length) aggiungiVoce("dabanco");
+}
+
+function mostraFotoModulo() {
+  const nome = modulo.elements.nome.value.trim(), cognome = modulo.elements.cognome.value.trim();
+  anteprimaFoto.classList.toggle("con-foto", Boolean(fotoModulo));
+  anteprimaFoto.replaceChildren(fotoModulo
+    ? el("img", { src: fotoModulo, alt: "" })
+    : el("span", null, iniziali({ nome, cognome }) || "+"));
+  tastoTogliFoto.hidden = !fotoModulo;
+}
+
+function riempiModulo(b) {
+  moduloPer = b ? b.scheda : "nuovo";
   modulo.reset();
-  modulo.elements.gruppo.value = gruppoAttivo;
   erroreModulo.hidden = true;
+  titoloModulo.textContent = b ? "Modifica" : "Aggiungi bambino";
+  tastoElimina.hidden = !b;
+  for (const def of Object.values(CAMPI_RIPETIBILI)) def.contenitore.replaceChildren();
+
+  const dati = b || { gruppo: gruppoAttivo };
+  modulo.elements.nome.value = dati.nome || "";
+  modulo.elements.cognome.value = dati.cognome || "";
+  modulo.elements.gruppo.value = dati.gruppo || "";
+  modulo.elements.anno.value = dati.anno ? String(dati.anno) : "";
+  modulo.elements.mamma.value = dati.mamma || "";
+  modulo.elements.papa.value = dati.papa || "";
+
+  const stato = (d, ammessi) => (d && ammessi.includes(d.stato) ? d.stato : "non_compilato");
+  const STATI = ["si", "nessuna", "non_compilato"];
+  modulo.elements["allergie-stato"].value = stato(dati.allergie, STATI);
+  modulo.elements["intolleranze-stato"].value = stato(dati.intolleranze, STATI);
+  modulo.elements["patologie-stato"].value = stato(dati.patologie, STATI);
+  modulo.elements["dabanco-stato"].value = stato(dati.daBanco, ["autorizzati", "non_autorizzati", "non_compilato"]);
+  modulo.elements["intolleranze-testo"].value = (dati.intolleranze && dati.intolleranze.testo) || "";
+  modulo.elements["patologie-testo"].value = (dati.patologie && dati.patologie.testo) || "";
+  ((dati.allergie && dati.allergie.elenco) || []).forEach(x => aggiungiVoce("allergie", x));
+  ((dati.daBanco && dati.daBanco.elenco) || []).forEach(x => aggiungiVoce("dabanco", x));
+
+  fotoModulo = fotoValida(dati.foto) ? dati.foto : null;
+  mostraFotoModulo();
+  aggiornaDettagli();
+  document.body.dataset.gruppo = modulo.elements.gruppo.value || gruppoAttivo;
+  fotografiaIniziale = statoModulo();
+}
+
+// Una "fotografia" del modulo per capire se è cambiato qualcosa.
+function statoModulo() {
+  const valori = [...modulo.querySelectorAll("input:not([type=file]), textarea")]
+    .map(c => (c.type === "radio" ? (c.checked ? c.value : "") : c.value));
+  return JSON.stringify([valori, fotoModulo]);
+}
+
+function pulisciTelefono(numero) {
+  return numero.trim().replace(/\s+/g, " ");
+}
+
+// Legge il modulo. Restituisce { bambino } oppure { errore, campo }.
+function leggiModulo() {
+  const e = modulo.elements;
+  const testo = nome => e[nome].value.trim().replace(/[ \t]+/g, " ");
+  const nome = testo("nome"), cognome = testo("cognome");
+  const gruppo = e.gruppo.value, anno = Number(e.anno.value);
+  const mamma = pulisciTelefono(e.mamma.value), papa = pulisciTelefono(e.papa.value);
+
+  if (!nome) return { errore: "Manca il nome.", campo: e.nome };
+  if (!cognome) return { errore: "Manca il cognome.", campo: e.cognome };
+  if (!gruppo) return { errore: "Scegli il gruppo: Branco o Cerchio." };
+  if (!anno) return { errore: "Scegli l'anno." };
+  if (!/^[+\d ]*$/.test(mamma)) return { errore: "Il numero di Mamma può contenere solo cifre, spazi e +.", campo: e.mamma };
+  if (!/^[+\d ]*$/.test(papa)) return { errore: "Il numero di Papà può contenere solo cifre, spazi e +.", campo: e.papa };
+
+  const allergieStato = e["allergie-stato"].value;
+  const allergie = leggiVoci("allergie");
+  if (allergieStato === "si" && !allergie.some(a => a.cosa)) {
+    return { errore: "Scrivi a cosa è allergico, oppure scegli «Nessuna» o «Non compilato»." };
+  }
+  if (allergie.some(a => !a.cosa) && allergieStato === "si") {
+    return { errore: "Ogni allergia deve dire a cosa (campo «Allergia a»)." };
+  }
+
+  const blocco = (nomeStato, nomeTesto, titolo) => {
+    const stato = e[nomeStato].value;
+    const t = e[nomeTesto].value.trim();
+    if (stato === "si" && !t) return { errore: `Scrivi quali sono le ${titolo}, oppure scegli «Nessuna» o «Non compilato».` };
+    return stato === "si" ? { stato, testo: t } : { stato };
+  };
+  const intolleranze = blocco("intolleranze-stato", "intolleranze-testo", "intolleranze");
+  if (intolleranze.errore) return intolleranze;
+  const patologie = blocco("patologie-stato", "patologie-testo", "patologie");
+  if (patologie.errore) return patologie;
+
+  const daBancoStato = e["dabanco-stato"].value;
+  const daBanco = leggiVoci("dabanco");
+  if (daBancoStato === "autorizzati" && !daBanco.some(x => x.farmaco)) {
+    return { errore: "Scrivi almeno un farmaco da banco autorizzato, oppure scegli un'altra risposta." };
+  }
+  if (daBancoStato === "autorizzati" && daBanco.some(x => !x.farmaco)) {
+    return { errore: "Ogni farmaco da banco deve avere il nome (campo «Quale farmaco»)." };
+  }
+
+  return {
+    bambino: {
+      gruppo, anno, nome, cognome, mamma, papa,
+      foto: fotoModulo || undefined,
+      allergie: allergieStato === "si" ? { stato: "si", elenco: allergie } : { stato: allergieStato },
+      intolleranze, patologie,
+      daBanco: daBancoStato === "autorizzati" ? { stato: "autorizzati", elenco: daBanco } : { stato: daBancoStato }
+    }
+  };
+}
+
+function mostraErrore(testo, campo) {
+  erroreModulo.textContent = testo;
+  erroreModulo.hidden = false;
+  if (campo) campo.focus();
 }
 
 modulo.addEventListener("input", () => { erroreModulo.hidden = true; });
 
 modulo.addEventListener("change", evento => {
+  if (/-stato$/.test(evento.target.name)) aggiornaDettagli();
   // Il colore della testata segue il gruppo scelto nel modulo.
   if (evento.target.name === "gruppo") document.body.dataset.gruppo = evento.target.value;
+  if (evento.target.name === "nome" || evento.target.name === "cognome") mostraFotoModulo();
+});
+
+modulo.addEventListener("click", evento => {
+  const tasto = evento.target.closest("[data-aggiungi]");
+  if (!tasto) return;
+  const voce = aggiungiVoce(tasto.dataset.aggiungi);
+  voce.querySelector("input, textarea").focus();
 });
 
 modulo.addEventListener("submit", async evento => {
   evento.preventDefault();
-  const nome = modulo.elements.nome.value.trim().replace(/\s+/g, " ");
-  const cognome = modulo.elements.cognome.value.trim().replace(/\s+/g, " ");
-  const gruppo = modulo.elements.gruppo.value;
-  const anno = Number(modulo.elements.anno.value);
+  if (fotoInCorso) return mostraErrore("Aspetta: sto preparando la foto.");
+  const letto = leggiModulo();
+  if (letto.errore) return mostraErrore(letto.errore, letto.campo);
 
-  const mancano = [];
-  if (!nome) mancano.push("il nome");
-  if (!cognome) mancano.push("il cognome");
-  if (!gruppo) mancano.push("il gruppo");
-  if (!anno) mancano.push("l'anno");
-  if (mancano.length) {
-    erroreModulo.textContent = `Manca ${mancano.join(", ")}.`;
-    erroreModulo.hidden = false;
-    return;
-  }
+  const nuovo = moduloPer === "nuovo";
+  const vecchio = nuovo ? null : trovaBambino(moduloPer);
+  const bambino = nuovo
+    ? { scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1,
+        farmaci: { stato: "non_compilato" }, ...letto.bambino }
+    : { ...vecchio, ...letto.bambino, scheda: vecchio.scheda, farmaci: vecchio.farmaci };
+  if (!bambino.foto) delete bambino.foto;
 
-  const nuovo = {
-    scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1,
-    gruppo, anno, nome, cognome,
-    mamma: "", papa: "",
-    allergie: { stato: "non_compilato" },
-    intolleranze: { stato: "non_compilato" },
-    patologie: { stato: "non_compilato" },
-    farmaci: { stato: "non_compilato" },
-    daBanco: { stato: "non_compilato" }
-  };
-
-  bambini.push(nuovo);
+  const prima = bambini;
+  bambini = nuovo ? [...bambini, bambino] : bambini.map(b => (b.scheda === bambino.scheda ? bambino : b));
   try {
     await salvaDati();
   } catch (e) {
-    bambini.pop();
-    erroreModulo.textContent = "Non sono riuscito a salvare. Riprova; se succede ancora, chiudi e riapri l'app.";
-    erroreModulo.hidden = false;
-    return;
+    bambini = prima;
+    return mostraErrore("Non sono riuscito a salvare. Riprova; se succede ancora, chiudi e riapri l'app.");
   }
-  // Torno all'elenco sul gruppo del nuovo bambino, così lo vedo subito.
-  gruppoAttivo = gruppo;
-  scegliGruppo(gruppo);
-  tornaAllElenco();
+  fotografiaIniziale = statoModulo();
+  if (nuovo) {
+    // Torno all'elenco sul gruppo del nuovo bambino, così lo vedo subito.
+    gruppoAttivo = bambino.gruppo;
+    try { localStorage.setItem("gruppo", bambino.gruppo); } catch (e) { /* non importa */ }
+    tastiGruppo.forEach(t => t.setAttribute("aria-pressed", String(t.dataset.gruppo === bambino.gruppo)));
+  }
+  indietro(); // dopo "Aggiungi" torna all'elenco, dopo "Modifica" torna alla scheda
 });
 
-// ---------- Schermata PIN ----------
-// chiediPin() mostra il tastierino e restituisce il PIN di 6 cifre digitato,
-// oppure "annulla" / "dimenticato" se si tocca il tasto sotto il tastierino.
+// Annulla: se ci sono modifiche non salvate, chiede prima.
+document.getElementById("tasto-annulla").addEventListener("click", () => {
+  if (statoModulo() !== fotografiaIniziale &&
+      !confirm("Ci sono modifiche non salvate. Vuoi uscire senza salvarle?")) return;
+  indietro();
+});
+
+// Elimina bambino: conferma con il nome.
+tastoElimina.addEventListener("click", async () => {
+  const b = trovaBambino(moduloPer);
+  if (!b) return;
+  if (!confirm(`Eliminare la scheda di ${b.nome} ${b.cognome}?\n\nNon si potrà recuperare.`)) return;
+  const prima = bambini;
+  bambini = bambini.filter(x => x.scheda !== b.scheda);
+  try {
+    await salvaDati();
+  } catch (e) {
+    bambini = prima;
+    return mostraErrore("Non sono riuscito a eliminare. Riprova.");
+  }
+  fotografiaIniziale = statoModulo();
+  vaiAllElenco();
+});
+
+document.getElementById("tasto-modifica").addEventListener("click", () => {
+  const m = location.hash.match(/^#scheda-(\d+)$/);
+  if (m) apriPagina(`modifica-${m[1]}`);
+});
+
+// ---------- Foto: ritagliata quadrata e rimpicciolita, resta solo sul telefono ----------
+
+async function preparaFoto(file) {
+  const indirizzo = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, ko) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => ko(new Error("Foto non leggibile"));
+      i.src = indirizzo;
+    });
+    const lato = Math.min(img.naturalWidth, img.naturalHeight);
+    const tela = document.createElement("canvas");
+    tela.width = tela.height = LATO_FOTO;
+    const disegno = tela.getContext("2d");
+    disegno.imageSmoothingQuality = "high";
+    disegno.drawImage(img, (img.naturalWidth - lato) / 2, (img.naturalHeight - lato) / 2, lato, lato,
+      0, 0, LATO_FOTO, LATO_FOTO);
+    return tela.toDataURL("image/jpeg", 0.8);
+  } finally {
+    URL.revokeObjectURL(indirizzo);
+  }
+}
+
+fileFoto.addEventListener("change", async () => {
+  const file = fileFoto.files && fileFoto.files[0];
+  fileFoto.value = "";
+  if (!file) return;
+  fotoInCorso = true;
+  anteprimaFoto.classList.add("in-corso");
+  try {
+    fotoModulo = await preparaFoto(file);
+    erroreModulo.hidden = true;
+  } catch (e) {
+    mostraErrore("Non riesco a leggere questa foto. Prova con un'altra.");
+  } finally {
+    fotoInCorso = false;
+    anteprimaFoto.classList.remove("in-corso");
+    mostraFotoModulo();
+  }
+});
+
+tastoTogliFoto.addEventListener("click", () => {
+  fotoModulo = null;
+  mostraFotoModulo();
+});
+
+// ---------- Schermata PIN: solo per il passaggio una tantum dalla versione con il PIN ----------
 
 const pin = {
   titolo: document.getElementById("pin-titolo"),
@@ -505,163 +793,45 @@ document.addEventListener("keydown", evento => {
 });
 
 pin.secondario.addEventListener("click", async () => {
-  if (!pin.azioneSecondaria) return;
-  const risultato = await pin.azioneSecondaria();
-  if (risultato && pin.risolvi) {
-    const fatto = pin.risolvi;
-    pin.risolvi = null;
-    fatto(risultato);
-  }
+  if (pin.azioneSecondaria) await pin.azioneSecondaria();
 });
 
-function attendiConMessaggio(testo) {
-  tastierinoAttivo(false);
-  messaggioPin(testo, false);
-}
-
-const pausa = ms => new Promise(r => setTimeout(r, ms));
-
-// ---------- Primo avvio: crea il PIN ----------
-
-async function flussoCreaPin() {
+async function flussoPassaggio() {
   let avviso = "";
   for (;;) {
     messaggioPin(avviso, Boolean(avviso));
-    const primo = await chiediPin({
-      titolo: "Scegli un PIN di 6 cifre",
-      sottotitolo: "Ti servirà ogni volta che apri l'app. Se lo dimentichi, i dati non si possono recuperare."
-    });
-    messaggioPin("", false);
-    const secondo = await chiediPin({ titolo: "Ripeti il PIN" });
-    if (primo === secondo) {
-      attendiConMessaggio("Preparo la cassaforte…");
-      // Solo sul PC di casa (prove): parto dai bambini inventati.
-      const iniziali = inLocale && Array.isArray(window.DATI_PROVA) ? window.DATI_PROVA : [];
-      try {
-        await Cassaforte.creaPin(primo, { versione: 1, bambini: iniziali });
-      } catch (e) {
-        avviso = "Non sono riuscito a salvare. Riprova.";
-        continue;
-      }
-      entra({ bambini: iniziali });
-      return;
-    }
-    avviso = "I due PIN non sono uguali. Riprova.";
-  }
-}
-
-// ---------- Sblocco ----------
-
-function attesaDopoErrori(errori) {
-  if (errori >= 10) return 5 * 60 * 1000;
-  if (errori >= 5) return 60 * 1000;
-  return 0;
-}
-
-// Tentativi: { errori, attesaRestante (ms) }.
-// L'attesa scende solo con il tempo passato davvero sulla schermata del PIN
-// (performance.now), quindi spostare l'orologio del telefono non serve a saltarla.
-// Se l'app viene chiusa, alla riapertura l'attesa riparte da dove era rimasta.
-// Un solo conto alla rovescia alla volta: nella pagina (promessa condivisa)
-// e tra finestre diverse (Web Locks), così l'attesa non scende più in fretta.
-let attesaInCorso = null;
-function rispettaAttesa() {
-  if (!attesaInCorso) {
-    attesaInCorso = (async () => {
-      if ((Number((await Cassaforte.leggiTentativi()).attesaRestante) || 0) <= 0) return;
-      tastierinoAttivo(false);
-      messaggioPin("Troppi tentativi. Attendi…", false);
-      if (navigator.locks && navigator.locks.request) await navigator.locks.request("attesa-pin", contaAttesa);
-      else await contaAttesa();
-    })().finally(() => { attesaInCorso = null; });
-  }
-  return attesaInCorso;
-}
-
-async function contaAttesa() {
-  // Rileggo DOPO aver preso il lucchetto: un'altra finestra può aver già consumato l'attesa.
-  let restante = Number((await Cassaforte.leggiTentativi()).attesaRestante) || 0;
-  if (restante <= 0) return;
-  tastierinoAttivo(false);
-  let prima = performance.now();
-  while (restante > 0) {
-    const secondi = Math.ceil(restante / 1000);
-    const testo = secondi >= 60
-      ? `${Math.floor(secondi / 60)}:${String(secondi % 60).padStart(2, "0")}`
-      : `${secondi} secondi`;
-    messaggioPin(`Troppi tentativi. Riprova tra ${testo}.`, false);
-    await pausa(1000);
-    const ora = performance.now();
-    const passato = Math.min(ora - prima, 1500); // il tempo in secondo piano non conta
-    prima = ora;
-    // Tolgo il tempo passato dal valore SALVATO (riletto ogni volta), in una sola transazione.
-    restante = await Cassaforte.aggiornaTentativi(t => {
-      const r = Math.max(0, (Number(t.attesaRestante) || 0) - passato);
-      return { nuovo: { errori: Number(t.errori) || 0, attesaRestante: r }, esito: r };
-    });
-  }
-}
-
-// Conta il tentativo PRIMA di controllare il PIN (chiudere l'app a metà non aiuta)
-// e lo RIFIUTA se c'è ancora un'attesa in corso. Tutto in una sola transazione.
-function registraTentativo() {
-  return Cassaforte.aggiornaTentativi(t => {
-    if ((Number(t.attesaRestante) || 0) > 0) return { esito: { accettato: false } };
-    const errori = (Number(t.errori) || 0) + 1;
-    return { nuovo: { errori, attesaRestante: attesaDopoErrori(errori) }, esito: { accettato: true, errori } };
-  });
-}
-function azzeraTentativi() {
-  return Cassaforte.scriviTentativi({ errori: 0, attesaRestante: 0 });
-}
-
-async function flussoSblocca() {
-  let avviso = "";
-  for (;;) {
-    pin.titolo.textContent = "Inserisci il PIN";
-    pin.sottotitolo.textContent = "";
-    mostraVista("pin");
-    await rispettaAttesa();
-    messaggioPin(avviso, Boolean(avviso));
-    const risposta = await chiediPin({
-      titolo: "Inserisci il PIN",
+    const codice = await chiediPin({
+      titolo: "Inserisci il PIN per l'ultima volta",
+      sottotitolo: "Da ora l'app si aprirà senza PIN. Sposto i tuoi dati nel nuovo formato.",
       secondario: { testo: "Ho dimenticato il PIN", azione: chiediDiCancellare }
     });
-    if (risposta === "dimenticato") return flussoCreaPin();
-
-    attendiConMessaggio("Controllo…");
+    tastierinoAttivo(false);
+    messaggioPin("Sposto i dati…", false);
     let dati;
     try {
-      const tentativo = await registraTentativo();
-      if (!tentativo.accettato) { avviso = ""; continue; } // c'è un'attesa: si torna ad aspettare
-      dati = await Cassaforte.sblocca(risposta);
+      dati = await Archivio.recuperaConPin(codice);
     } catch (e) {
       avviso = "Qualcosa non ha funzionato. Riprova; se succede ancora, chiudi e riapri l'app.";
       continue;
     }
-    if (dati) {
-      await azzeraTentativi();
-      messaggioPin("", false);
-      entra(dati);
-      return;
-    }
-    avviso = "PIN sbagliato.";
+    if (!dati) { avviso = "PIN sbagliato."; continue; }
+    await Archivio.completaPassaggio(dati);
+    messaggioPin("", false);
+    entra(dati);
+    return;
   }
 }
 
-// "Ho dimenticato il PIN": doppia conferma, poi si cancella tutto.
+// "Ho dimenticato il PIN": doppia conferma, poi si cancella tutto e si riparte vuoti.
 async function chiediDiCancellare() {
   const primo = confirm(
-    "Senza il PIN i dati non si possono recuperare in nessun modo.\n\n" +
-    "Vuoi cancellare tutti i dati salvati in questa app e scegliere un nuovo PIN?");
-  if (!primo) return null;
+    "Senza il PIN i vecchi dati non si possono recuperare.\n\n" +
+    "Vuoi cancellarli e ripartire con l'app vuota?");
+  if (!primo) return;
   const secondo = confirm("Sei sicuro? Tutte le schede salvate verranno cancellate per sempre.");
-  if (!secondo) return null;
-  await Cassaforte.cancellaTutto();
-  bambini = [];
-  // Riparto da zero: l'app chiederà di scegliere un nuovo PIN.
+  if (!secondo) return;
+  await Archivio.cancellaTutto();
   location.reload();
-  return null;
 }
 
 // ---------- Dentro l'app ----------
@@ -669,102 +839,19 @@ async function chiediDiCancellare() {
 function entra(dati) {
   bambini = dati && Array.isArray(dati.bambini) ? dati.bambini : [];
   appAperta = true;
-  ultimaAttivita = Date.now();
   scegliGruppo(gruppoAttivo);
   aggiornaVista();
 }
 
-function bloccaApp() {
-  if (modoProva || !appAperta) return;
-  Cassaforte.blocca();
-  appAperta = false;
-  bambini = [];
-  contenitoreElenco.replaceChildren();
-  contenitoreScheda.replaceChildren();
-  campoCerca.value = "";
-  modulo.reset();
-  scorrimentoElenco = null;
-  history.replaceState(null, "", location.pathname + location.search);
-  flussoSblocca();
-}
-
-// ---------- Cambia PIN (dalle impostazioni) ----------
-
-async function flussoCambiaPin() {
-  const esito = document.getElementById("esito-impostazioni");
-  const annulla = { testo: "Annulla", azione: async () => "annulla" };
-  const fine = testo => {
-    messaggioPin("", false);
-    esito.textContent = testo;
-    mostraVista("impostazioni");
-  };
-
-  // Stesso limite di tentativi dello sblocco.
-  pin.titolo.textContent = "PIN attuale";
-  pin.sottotitolo.textContent = "";
-  pin.secondario.hidden = true;
-  mostraVista("pin");
-  await rispettaAttesa();
-  messaggioPin("", false);
-  const attuale = await chiediPin({ titolo: "PIN attuale", secondario: annulla });
-  if (attuale === "annulla") return fine("");
-  attendiConMessaggio("Controllo…");
-  const tentativo = await registraTentativo();
-  if (!tentativo.accettato) return fine("Troppi tentativi: riprova tra poco.");
-  if (!(await Cassaforte.pinGiusto(attuale))) {
-    // Troppi errori anche qui: l'app si blocca e chiede il PIN (con l'attesa).
-    if (tentativo.errori >= 5) { messaggioPin("", false); bloccaApp(); return; }
-    return fine("PIN attuale sbagliato: il PIN non è cambiato.");
-  }
-  await azzeraTentativi();
-
-  let avviso = "";
-  for (;;) {
-    messaggioPin(avviso, Boolean(avviso));
-    const nuovo = await chiediPin({ titolo: "Nuovo PIN di 6 cifre", secondario: annulla });
-    if (nuovo === "annulla") return fine("");
-    messaggioPin("", false);
-    const ripeti = await chiediPin({ titolo: "Ripeti il nuovo PIN", secondario: annulla });
-    if (ripeti === "annulla") return fine("");
-    if (nuovo !== ripeti) { avviso = "I due PIN non sono uguali. Riprova."; continue; }
-
-    attendiConMessaggio("Salvo…");
-    try {
-      await Cassaforte.cambiaPin(nuovo, { versione: 1, bambini });
-    } catch (e) {
-      return fine("Non sono riuscito a cambiare il PIN. Il vecchio PIN è ancora valido.");
-    }
-    return fine("✅ PIN cambiato.");
-  }
-}
-
-// ---------- Blocco automatico dopo 5 minuti ----------
-
-let ultimaAttivita = Date.now();
-let nascostoAlle = null;
-
-["pointerdown", "keydown", "scroll", "touchstart"].forEach(tipo =>
-  document.addEventListener(tipo, () => { ultimaAttivita = Date.now(); }, { passive: true, capture: true }));
-
-setInterval(() => {
-  if (appAperta && Date.now() - ultimaAttivita >= MINUTI_BLOCCO * 60 * 1000) bloccaApp();
-}, 10 * 1000);
+// ---------- Privacy: nell'elenco delle app aperte dell'iPhone non si vedono i dati ----------
 
 function scopri() {
   document.body.classList.remove("coperto");
 }
-
 document.addEventListener("visibilitychange", () => {
   if (modoProva) return;
-  if (document.hidden) {
-    nascostoAlle = Date.now();
-    // Nell'elenco delle app aperte dell'iPhone non si vedono i dati.
-    document.body.classList.add("coperto");
-  } else {
-    scopri();
-    if (appAperta && nascostoAlle && Date.now() - nascostoAlle >= MINUTI_BLOCCO * 60 * 1000) bloccaApp();
-    nascostoAlle = null;
-  }
+  if (document.hidden) document.body.classList.add("coperto");
+  else scopri();
 });
 // Sicurezza in più: lo schermo non deve MAI restare coperto quando lo stai usando.
 ["pageshow", "focus"].forEach(tipo => window.addEventListener(tipo, scopri));
@@ -772,15 +859,16 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- Tasti ----------
 
-document.querySelectorAll("[data-torna]").forEach(t => t.addEventListener("click", tornaAllElenco));
-document.getElementById("tasto-blocca").addEventListener("click", bloccaApp);
-document.getElementById("tasto-impostazioni").addEventListener("click", () => apriPagina("impostazioni"));
-document.getElementById("tasto-cambia-pin").addEventListener("click", flussoCambiaPin);
+document.querySelectorAll("[data-indietro]").forEach(t => t.addEventListener("click", indietro));
 tastiGruppo.forEach(t => t.addEventListener("click", () => scegliGruppo(t.dataset.gruppo)));
 campoCerca.addEventListener("input", mostraElenco);
-window.addEventListener("hashchange", aggiornaVista);
+window.addEventListener("popstate", aggiornaVista);
 
 // ---------- Avvio ----------
+
+function copiaDatiProva() {
+  return Array.isArray(window.DATI_PROVA) ? JSON.parse(JSON.stringify(window.DATI_PROVA)) : [];
+}
 
 async function avvia() {
   // Si parte sempre dall'elenco (mai da una scheda aperta l'ultima volta).
@@ -790,17 +878,25 @@ async function avvia() {
   if (modoProva) {
     document.getElementById("striscia-prova").hidden = false;
     document.body.classList.add("prova");
-    entra({ bambini: Array.isArray(window.DATI_PROVA) ? window.DATI_PROVA : [] });
+    entra({ bambini: copiaDatiProva() });
     return;
   }
-  if (!(window.crypto && crypto.subtle && window.indexedDB)) {
+  if (!window.indexedDB) {
     mostraVista("pin");
-    pin.titolo.textContent = "Questo browser non può proteggere i dati";
+    pin.titolo.textContent = "Questo browser non può salvare i dati";
     tastierinoAttivo(false);
     return;
   }
-  if (await Cassaforte.esiste()) flussoSblocca();
-  else flussoCreaPin();
+
+  const dati = await Archivio.carica();
+  if (dati) { entra(dati); return; }
+  if (await Archivio.vecchiDatiCifrati()) { flussoPassaggio(); return; }
+
+  // Primo avvio. Solo sul PC di casa (prove) parto dai bambini inventati.
+  const iniziali = inLocale ? copiaDatiProva() : [];
+  await Archivio.salva({ bambini: iniziali });
+  Archivio.persisti();
+  entra({ bambini: iniziali });
 }
 
 if (inLocale) {

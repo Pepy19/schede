@@ -348,19 +348,19 @@ body[data-gruppo="branco"] .foto { box-shadow: inset 0 -8px 0 var(--g-accento); 
   * { transition: none !important; }
 }
 
-/* ================= Tasti nella testata (Blocca, Impostazioni) ================= */
-.tasti-testata { display: flex; gap: 8px; flex: none; }
-.tasto-icona {
-  width: 46px; height: 46px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: none; border-radius: 50%;
-  background: rgba(255, 255, 255, .18);
+/* ================= Tasto "Modifica" nella testata della scheda ================= */
+.tasto-testo {
+  flex: none;
+  min-height: 46px;
+  padding: 0 16px;
+  border: none; border-radius: 23px;
+  background: rgba(255, 255, 255, .2);
   color: #fff;
+  font-family: var(--font-titoli);
+  font-size: 20px; font-weight: 700;
   cursor: pointer;
 }
-.tasto-icona svg { width: 24px; height: 24px; }
-.tasto-icona:active { background: rgba(255, 255, 255, .35); }
-body.prova .tasti-testata { display: none; }
+.tasto-testo:active { background: rgba(255, 255, 255, .4); }
 
 /* Striscia "modalità prova" */
 .striscia-prova {
@@ -479,7 +479,7 @@ body[data-gruppo="branco"] .vista-pin { box-shadow: inset 0 -10px 0 var(--g-acce
   display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
   margin: 0 0 18px; padding: 0; border: none;
 }
-.scelte-anni { grid-template-columns: 1fr 1fr 1fr; }
+.scelte-tre { grid-template-columns: 1fr 1fr 1fr; }
 .scelte legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .scelta {
   display: flex; align-items: center; justify-content: center;
@@ -523,3 +523,118 @@ body[data-gruppo="branco"] .vista-pin { box-shadow: inset 0 -10px 0 var(--g-acce
 @media (prefers-reduced-motion: reduce) {
   .pin-pallini.trema { animation: none; }
 }
+
+/* ================= Tappa 4: modulo completo ================= */
+
+/* Testi lunghi scritti dall'utente: si vanno a capo come scritti */
+.testo-libero { white-space: pre-wrap; }
+
+/* Foto nella scheda e nel modulo */
+.foto { overflow: hidden; }
+.foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foto.con-foto { box-shadow: none !important; background: #ddd; }
+
+.modulo { padding-bottom: 150px; } /* spazio per la barra "Salva" */
+
+.sezione-modulo {
+  background: var(--carta);
+  border-radius: 14px;
+  padding: 14px 16px 4px;
+  margin-bottom: 14px;
+}
+.sezione-modulo h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+}
+
+.riga-foto { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.foto-modulo { flex: none; width: 120px; height: 120px; font-size: 44px; cursor: pointer; }
+.foto-modulo.in-corso { opacity: .5; }
+.tasti-foto { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.tasto-secondario {
+  display: inline-flex; align-items: center;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 2px solid var(--g);
+  border-radius: 12px;
+  background: var(--carta);
+  color: var(--g);
+  font-size: 18px; font-weight: 700;
+  cursor: pointer;
+}
+body[data-gruppo="cerchio"] .tasto-secondario { color: var(--g-scuro); border-color: var(--g-scuro); }
+.nota-piccola { margin: 0; font-size: 15px; color: var(--grigio); }
+
+.campo textarea {
+  width: 100%;
+  min-height: 80px;
+  padding: 10px 14px;
+  font: inherit; font-size: 20px;
+  border: 2px solid var(--linea);
+  border-radius: 12px;
+  background: var(--carta);
+  color: var(--testo);
+  resize: vertical;
+}
+.campo textarea:focus { outline: none; border-color: var(--g); }
+.campo input::placeholder, .campo textarea::placeholder { color: #9aa19c; }
+
+/* Sì / Nessuna / Non compilato */
+.scelte-stato .scelta { font-size: 18px; text-align: center; line-height: 1.15; padding: 4px; }
+.scelta.stato-si:has(input:checked)       { background: var(--g); border-color: var(--g); color: #fff; }
+.scelta.stato-si.pericolo:has(input:checked) { background: var(--pericolo); border-color: var(--pericolo); color: #fff; }
+.scelta.stato-nessuna:has(input:checked)  { background: var(--chiama); border-color: var(--chiama); color: #fff; }
+.scelta.stato-manca:has(input:checked)    { background: var(--manca-chiaro); border-color: #e0b44c; border-style: dashed; color: var(--manca); }
+
+.dettagli-stato { margin-bottom: 14px; }
+
+/* Allergie e farmaci da banco: voci ripetibili */
+.voce-ripetibile {
+  border: 2px solid var(--linea);
+  border-radius: 12px;
+  padding: 10px 12px 0;
+  margin-bottom: 12px;
+}
+#elenco-allergie .voce-ripetibile { border-color: #f0b3ba; background: var(--pericolo-chiaro); }
+.testa-voce { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.titolo-voce { font-family: var(--font-titoli); font-size: 19px; font-weight: 700; }
+.tasto-togli {
+  min-height: 44px; padding: 0 12px;
+  border: none; background: none;
+  color: var(--pericolo); font-size: 17px; font-weight: 600; text-decoration: underline;
+  cursor: pointer;
+}
+.tasto-aggiungi-voce {
+  width: 100%;
+  min-height: 52px;
+  border: 2px dashed var(--g);
+  border-radius: 12px;
+  background: none;
+  color: var(--g);
+  font-size: 19px; font-weight: 700;
+  cursor: pointer;
+}
+body[data-gruppo="cerchio"] .tasto-aggiungi-voce { color: var(--g-scuro); border-color: var(--g-scuro); }
+
+.tasto-elimina {
+  display: block; width: 100%;
+  min-height: 56px;
+  margin: 24px 0 0;
+  border: 2px solid var(--pericolo);
+  border-radius: 14px;
+  background: var(--carta);
+  color: var(--pericolo);
+  font-family: var(--font-titoli);
+  font-size: 20px; font-weight: 700;
+  cursor: pointer;
+}
+
+/* Barra "Salva" sempre visibile in basso */
+.barra-salva {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  padding: 10px 14px calc(env(safe-area-inset-bottom) + 10px);
+  background: rgba(238, 241, 239, .96);
+  border-top: 1px solid var(--linea);
+}
+.barra-salva .errore-modulo { margin-bottom: 10px; }
