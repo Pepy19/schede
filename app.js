@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 9: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
+// Schede Mediche – Tappa 10: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -37,7 +37,8 @@ const viste = {
   scheda: document.getElementById("vista-scheda"),
   modulo: document.getElementById("vista-modulo"),
   dati: document.getElementById("vista-dati"),
-  piu: document.getElementById("vista-piu")
+  piu: document.getElementById("vista-piu"),
+  carica: document.getElementById("vista-carica")
 };
 const contenitoreElenco = document.getElementById("elenco");
 const contenitoreScheda = document.getElementById("scheda");
@@ -222,6 +223,8 @@ function mostraElenco() {
     "+ Aggiungi bambino"));
   contenitoreElenco.append(el("button", { type: "button", class: "tasto-piu", onclick: () => apriPagina("piu") },
     "Aggiungi più bambini (incolla un elenco)"));
+  contenitoreElenco.append(el("button", { type: "button", class: "tasto-piu", onclick: () => apriPagina("carica") },
+    "Carica moduli C1 e C2 (PDF)"));
   contenitoreElenco.append(el("button", { type: "button", class: "tasto-link tasto-dati", onclick: () => apriPagina("dati") },
     "Backup e dati"));
 }
@@ -596,7 +599,7 @@ function mostraScheda(b) {
       )
     ),
     b.extra ? el("p", { class: "nota-extra-scheda" },
-      `In Extra (uscito con i passaggi): la scheda si cancella definitivamente il ${formattaData(dataCancellazioneExtra(b.extra))}.`) : null,
+      `In Extra (uscito con i passaggi): la scheda si cancella definitivamente il ${formattaData(dataCancellazioneExtra(b.extra))}.`) : "",
     bloccoAllergie(b),
     bloccoTesto("Intolleranze ed esigenze alimentari", b.intolleranze),
     bloccoTesto("Patologie da segnalare", b.patologie),
@@ -655,6 +658,12 @@ function aggiornaVista() {
     if (viste.dati.hidden) { preparaPaginaDati(); window.scrollTo(0, 0); }
     document.body.dataset.gruppo = gruppoAttivo;
     mostraVista("dati");
+  } else if (hash === "#carica") {
+    if (viste.carica.hidden) window.scrollTo(0, 0);
+    document.body.dataset.gruppo = gruppoAttivo;
+    mostraCoda();
+    mostraVista("carica");
+    if (prossimoDopoRitorno) { prossimoDopoRitorno = false; setTimeout(apriProssimoModulo, 0); }
   } else if (hash === "#piu") {
     if (viste.piu.hidden) { preparaPaginaPiu(); window.scrollTo(0, 0); }
     mostraVista("piu");
@@ -671,6 +680,8 @@ function aggiornaVista() {
     window.scrollTo(0, scorrimentoElenco || 0);
   }
   if (!/^#(aggiungi|modifica-\d+)$/.test(location.hash)) {
+    moduloInControllo = null;
+    bannerCarica.hidden = true;
     moduloPer = null;
     delete viste.modulo.dataset.aperto;
   }
@@ -819,7 +830,7 @@ function mostraAnteprimaPiu() {
     if (r.stato === "ripetuto") return el("span", { class: "stato-riga saltata" }, "Ripetuto nell'elenco: lo salto");
     return null;
   };
-  vistaPiu.anteprima.replaceChildren(
+  vistaPiu.anteprima.replaceChildren(el("div", null,
     el("h2", null, "Anteprima"),
     el("p", { class: "riepilogo-piu" },
       `Nuove schede: ${nuove.length} (Terzo ${perAnno(3)}, Secondo ${perAnno(2)}, Primo ${perAnno(1)})`),
@@ -840,7 +851,7 @@ function mostraAnteprimaPiu() {
         } }, "Sposta") : null,
       etichettaStato(r)
     )))
-  );
+  ));
 }
 
 function preparaPaginaPiu() {
@@ -889,6 +900,244 @@ vistaPiu.crea.addEventListener("click", async () => {
   scegliGruppo(gruppo);
   vaiAllElenco();
 });
+
+// ---------- Carica moduli C1 e C2 (PDF compilati al computer) ----------
+// Il PDF si legge sul telefono (pdfmoduli.js). Ogni modulo si apre nel modulo "Modifica"
+// già compilato: si controlla con il modulo davanti e si salva. Niente va su internet.
+
+const vistaCarica = {
+  file: document.getElementById("file-moduli"),
+  esito: document.getElementById("esito-moduli"),
+  inizia: document.getElementById("tasto-controlla-moduli")
+};
+const bannerCarica = document.getElementById("banner-carica");
+// [{ nomeFile, dati, errore, scelta (numero scheda | "nuovo-branco" | "nuovo-cerchio" | ""), sceltaAMano, ambiguo, stato }]
+let codaModuli = [];
+let moduloInControllo = null; // indice in codaModuli del modulo aperto adesso
+let prossimoDopoRitorno = false;
+
+const chiaveNome = t => semplifica(t).replace(/[^\p{L}\s]/gu, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+function trovaPerNome(testo) {
+  const k = chiaveNome(testo);
+  return k ? bambini.filter(b => chiaveNome(`${b.cognome} ${b.nome}`) === k) : [];
+}
+
+function collegaModulo(m) {
+  if (m.errore || m.sceltaAMano || m.stato !== "da-fare") return;
+  const trovati = trovaPerNome(m.dati.bambino);
+  m.scelta = trovati.length === 1 ? trovati[0].scheda : "";
+  m.ambiguo = trovati.length > 1;
+}
+
+vistaCarica.file.addEventListener("change", async () => {
+  const files = [...vistaCarica.file.files];
+  vistaCarica.file.value = "";
+  if (!files.length) return;
+  vistaCarica.inizia.hidden = true;
+  vistaCarica.esito.replaceChildren(el("p", { class: "riepilogo-piu" }, `Leggo ${files.length === 1 ? "1 file" : `${files.length} file`}…`));
+  const letti = [];
+  for (const f of files) {
+    let dati;
+    try {
+      dati = f.size > 25 * 1024 * 1024 ? { errore: "File troppo grande." } : await ModuliPdf.leggi(await f.arrayBuffer());
+    } catch (e) {
+      dati = { errore: "Non riesco a leggere questo file." };
+    }
+    letti.push(dati.errore
+      ? { nomeFile: f.name, errore: dati.errore, stato: "errore" }
+      : { nomeFile: f.name, dati, scelta: "", stato: "da-fare" });
+  }
+  // Stesso bambino vicino, prima il C1 e poi il C2; i file non letti in fondo.
+  codaModuli = letti.sort((a, b) =>
+    (a.errore ? 1 : 0) - (b.errore ? 1 : 0) ||
+    (a.errore ? 0 : chiaveNome(a.dati.bambino).localeCompare(chiaveNome(b.dati.bambino), "it")) ||
+    (a.errore ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
+  codaModuli.forEach(collegaModulo);
+  mostraCoda();
+});
+
+function sceltaBambino(m) {
+  const scelta = el("select", { class: "scelta-bambino", "aria-label": `Bambino del modulo ${m.dati.tipo} di ${m.dati.bambino || "nome mancante"}` });
+  scelta.append(el("option", { value: "" }, m.ambiguo ? "Più bambini con questo nome: scegli" : "Non trovato: scegli il bambino"));
+  for (const b of [...bambini].sort(confrontaNomi)) {
+    scelta.append(el("option", { value: String(b.scheda) },
+      `${b.cognome} ${b.nome} (${NOME_GRUPPO[b.gruppo]}, ${b.extra ? "Extra" : NOME_ANNO[b.anno]})`));
+  }
+  scelta.append(el("option", { value: "nuovo-branco" }, "Scheda nuova nel Branco"),
+    el("option", { value: "nuovo-cerchio" }, "Scheda nuova nel Cerchio"));
+  scelta.value = String(m.scelta);
+  scelta.addEventListener("change", () => {
+    m.scelta = /^\d+$/.test(scelta.value) ? Number(scelta.value) : scelta.value;
+    m.sceltaAMano = true;
+    mostraCoda();
+  });
+  return scelta;
+}
+
+function mostraCoda() {
+  const letti = codaModuli.filter(m => !m.errore);
+  const daFare = letti.filter(m => m.stato === "da-fare");
+  const pronti = daFare.filter(m => m.scelta !== "");
+  vistaCarica.inizia.hidden = !daFare.length;
+  vistaCarica.inizia.disabled = !pronti.length;
+  vistaCarica.inizia.textContent = pronti.length
+    ? `Controlla e salva (${pronti.length === 1 ? "1 modulo" : `${pronti.length} moduli`})`
+    : "Scegli i bambini qui sopra";
+  if (!codaModuli.length) { vistaCarica.esito.replaceChildren(); return; }
+
+  const conta = stato => letti.filter(m => m.stato === stato).length;
+  const nonLetti = codaModuli.length - letti.length;
+  vistaCarica.esito.replaceChildren(el("div", null,
+    el("h2", null, "Moduli"),
+    el("p", { class: "riepilogo-piu" }, `Letti: ${letti.length}` + (nonLetti ? `, non letti: ${nonLetti}` : "")),
+    conta("salvato") || conta("saltato")
+      ? el("p", { class: "riepilogo-piu" }, `Salvati: ${conta("salvato")}, saltati: ${conta("saltato")}, da fare: ${daFare.length}`) : null,
+    daFare.some(m => m.scelta === "")
+      ? el("p", { class: "riepilogo-piu errore" }, "Alcuni moduli non hanno un bambino: sceglilo dall'elenco.") : null,
+    el("ul", { class: "lista-piu lista-moduli" }, codaModuli.map(m => {
+      if (m.errore) {
+        return el("li", { class: "riga-piu errore" },
+          el("span", { class: "nome-piu" }, m.nomeFile),
+          el("span", { class: "stato-riga errore" }, m.errore));
+      }
+      const collegato = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
+      return el("li", { class: `riga-piu riga-modulo ${m.stato}` },
+        el("span", { class: "tipo-modulo" }, m.dati.tipo),
+        el("span", { class: "nome-piu" }, m.dati.bambino || "Nome mancante nel modulo"),
+        m.stato === "salvato" ? el("span", { class: "stato-riga fatto" }, "Salvato") : null,
+        m.stato === "saltato" ? el("span", { class: "stato-riga saltata" }, "Saltato") : null,
+        m.stato === "da-fare" ? sceltaBambino(m)
+          : collegato ? el("span", { class: "stato-riga saltata" }, `${collegato.cognome} ${collegato.nome}`) : null
+      );
+    }))
+  ));
+}
+
+vistaCarica.inizia.addEventListener("click", apriProssimoModulo);
+
+function apriProssimoModulo() {
+  const i = codaModuli.findIndex(m => m.stato === "da-fare" && m.scelta !== "");
+  if (i >= 0) { apriControllo(i); return; }
+  mostraCoda();
+  const letti = codaModuli.filter(m => !m.errore);
+  const conta = stato => letti.filter(m => m.stato === stato).length;
+  const senzaBambino = conta("da-fare");
+  alert(`Controllo finito.\n\nSalvati: ${conta("salvato")}\nSaltati: ${conta("saltato")}` +
+    (senzaBambino ? `\nSenza bambino scelto: ${senzaBambino}` : ""));
+}
+
+// La scheda come sarà dopo il modulo: il C1 cambia telefoni, allergie, intolleranze e patologie;
+// il C2 cambia farmaci e farmaci da banco. Il resto della scheda non si tocca.
+function applicaModulo(vecchio, m) {
+  const d = m.dati;
+  let b;
+  if (vecchio) {
+    b = JSON.parse(JSON.stringify(vecchio));
+  } else {
+    const parole = String(d.bambino || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean).map(maiuscoleGiuste);
+    const k = parole.length > 1 ? divisioneNormale(parole, false) : parole.length;
+    b = {
+      gruppo: m.scelta === "nuovo-cerchio" ? "cerchio" : "branco",
+      cognome: parole.slice(0, k).join(" "), nome: parole.slice(k).join(" "), mamma: "", papa: "",
+      allergie: { stato: "non_compilato" }, intolleranze: { stato: "non_compilato" },
+      patologie: { stato: "non_compilato" }, farmaci: { stato: "non_compilato" }, daBanco: { stato: "non_compilato" }
+    };
+  }
+  const [primo, secondo] = d.genitori;
+  if (d.tipo === "C1") {
+    if (primo && primo.telefono) b.mamma = primo.telefono;
+    if (secondo && secondo.telefono) b.papa = secondo.telefono;
+    b.allergie = JSON.parse(JSON.stringify(d.allergie));
+    b.intolleranze = { ...d.intolleranze };
+    b.patologie = { ...d.patologie };
+  } else {
+    // Dal C2 i telefoni servono solo se nella scheda mancano.
+    if (!b.mamma && primo && primo.telefono) b.mamma = primo.telefono;
+    if (!b.papa && secondo && secondo.telefono) b.papa = secondo.telefono;
+    b.farmaci = JSON.parse(JSON.stringify(d.farmaci));
+    b.daBanco = JSON.parse(JSON.stringify(d.daBanco));
+  }
+  return b;
+}
+
+function apriControllo(i) {
+  const m = codaModuli[i];
+  // Se nel frattempo la scheda nuova è stata creata (es. dal C1), il C2 va sulla stessa scheda.
+  if (typeof m.scelta === "string" && m.scelta.startsWith("nuovo")) {
+    const trovati = trovaPerNome(m.dati.bambino);
+    if (trovati.length === 1) m.scelta = trovati[0].scheda;
+  }
+  const vecchio = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
+  if (typeof m.scelta === "number" && !vecchio) {
+    m.scelta = ""; m.sceltaAMano = false;
+    mostraCoda();
+    return;
+  }
+  riempiModulo(applicaModulo(vecchio, m));
+  moduloInControllo = i;
+  mostraBannerCarica(m, !vecchio);
+  evidenziaDaControllare(m);
+  apriPagina(vecchio ? `modifica-${vecchio.scheda}` : "aggiungi");
+}
+
+function mostraBannerCarica(m, nuova) {
+  const d = m.dati;
+  const letti = codaModuli.filter(x => !x.errore);
+  const parti = [
+    el("h2", null, `Modulo ${d.tipo} (${letti.indexOf(m) + 1} di ${letti.length})`),
+    el("p", null, `Nel PDF: ${d.bambino || "nome mancante"}.` + (nuova ? " Scheda nuova: scegli l'anno qui sotto." : "")),
+    el("p", null, d.tipo === "C1"
+      ? "Dal C1 ho preso telefoni, allergie, intolleranze e patologie."
+      : "Dal C2 ho preso farmaci e farmaci da banco."),
+    el("p", { class: "forte" }, "Controlla ogni campo con il modulo davanti, poi tocca Salva.")
+  ];
+  if (d.tipo === "C1" && d.genitori.length) {
+    let scambiati = false;
+    const riga = el("p");
+    const scrivi = () => {
+      const [m1, p1] = scambiati ? [d.genitori[1], d.genitori[0]] : [d.genitori[0], d.genitori[1]];
+      const chi = g => (g ? `${g.nome || "senza nome"}${g.telefono ? "" : " (senza telefono)"}` : "nessuno dal modulo");
+      riga.textContent = `Mamma: ${chi(m1)}. Papà: ${chi(p1)}.`;
+    };
+    scrivi();
+    parti.push(el("div", { class: "riga-genitori" }, riga,
+      el("button", { type: "button", class: "tasto-secondario", onclick: () => {
+        const e = modulo.elements;
+        [e.mamma.value, e.papa.value] = [e.papa.value, e.mamma.value];
+        scambiati = !scambiati;
+        scrivi();
+      } }, "Scambia Mamma e Papà")));
+  }
+  if (d.avvisi.length) parti.push(el("ul", { class: "avvisi-modulo" }, d.avvisi.map(a => el("li", null, a))));
+  parti.push(el("button", { type: "button", class: "tasto-secondario", onclick: saltaModulo }, "Salta questo modulo"));
+  bannerCarica.replaceChildren(el("div", null, parti));
+  bannerCarica.hidden = false;
+}
+
+// Evidenzia i campi che l'app ha "indovinato" dal testo (orari, via, conservazione) e i telefoni.
+function evidenziaDaControllare(m) {
+  const segna = nodo => { if (nodo) nodo.classList.add("da-controllare"); };
+  if (m.dati.tipo === "C1") {
+    segna(modulo.elements.mamma.closest(".campo"));
+    segna(modulo.elements.papa.closest(".campo"));
+    return;
+  }
+  const elenco = (m.dati.farmaci && m.dati.farmaci.elenco) || [];
+  contenitoreFarmaci.querySelectorAll(".voce-farmaco").forEach((voce, j) => {
+    for (const cosa of (elenco[j] && elenco[j].suggeriti) || []) {
+      if (cosa === "orari") segna(voce.querySelector(".elenco-orari").closest(".campo"));
+      else segna(voce.querySelector(`[data-campo="${cosa}"]`).closest(".campo"));
+    }
+  });
+}
+
+function saltaModulo() {
+  if (moduloInControllo === null) return;
+  if (statoModulo() !== fotografiaIniziale && !confirm("Hai fatto delle modifiche. Saltare questo modulo senza salvarlo?")) return;
+  codaModuli[moduloInControllo].stato = "saltato";
+  prossimoDopoRitorno = true;
+  indietro();
+}
 
 // ---------- Uscita dei passaggi (metà ottobre) e zona Extra ----------
 // Dal 15 ottobre compare l'avviso. Lo scalo: Terzo anno -> Extra, Secondo -> Terzo, Primo -> Secondo,
@@ -1221,12 +1470,15 @@ function mostraFotoModulo() {
 }
 
 function riempiModulo(b) {
-  moduloPer = b ? b.scheda : "nuovo";
+  const esistente = !!(b && b.scheda);
+  moduloPer = esistente ? b.scheda : "nuovo";
   modulo.reset();
   erroreModulo.hidden = true;
   erroreFoto.hidden = true;
-  titoloModulo.textContent = b ? "Modifica" : "Aggiungi bambino";
-  tastoElimina.hidden = !b;
+  bannerCarica.hidden = true;
+  modulo.querySelectorAll(".da-controllare").forEach(n => n.classList.remove("da-controllare"));
+  titoloModulo.textContent = esistente ? "Modifica" : "Aggiungi bambino";
+  tastoElimina.hidden = !esistente;
   for (const def of Object.values(CAMPI_RIPETIBILI)) def.contenitore.replaceChildren();
   contenitoreFarmaci.replaceChildren();
 
@@ -1401,11 +1653,23 @@ modulo.addEventListener("submit", async evento => {
     tastiGruppo.forEach(t => t.setAttribute("aria-pressed", String(t.dataset.gruppo === bambino.gruppo)));
   }
   if (daCancellare.length) avvisaCalendario(bambino.nome, daCancellare);
+  if (moduloInControllo !== null && codaModuli[moduloInControllo]) {
+    const m = codaModuli[moduloInControllo];
+    m.stato = "salvato";
+    m.scelta = bambino.scheda;
+    codaModuli.forEach(collegaModulo); // il C2 dello stesso bambino trova la scheda appena creata
+    prossimoDopoRitorno = true;
+  }
   indietro(); // dopo "Aggiungi" torna all'elenco, dopo "Modifica" torna alla scheda
 });
 
 // Annulla: se ci sono modifiche non salvate, chiede prima.
 document.getElementById("tasto-annulla").addEventListener("click", () => {
+  if (moduloInControllo !== null) {
+    if (!confirm("Interrompere il controllo dei moduli? Questo modulo non viene salvato.")) return;
+    indietro();
+    return;
+  }
   if (statoModulo() !== fotografiaIniziale &&
       !confirm("Ci sono modifiche non salvate. Vuoi uscire senza salvarle?")) return;
   indietro();

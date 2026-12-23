@@ -824,3 +824,41 @@ body[data-gruppo="cerchio"] .avviso-passaggi { border-color: var(--g-scuro); }
   background: none; color: var(--testo);
   font-size: 16px; font-weight: 700; cursor: pointer;
 }
+
+/* ================= Tappa 10: Carica moduli C1 e C2 ================= */
+.tasto-file { display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; margin: 6px 0 14px; }
+.esito-moduli h2 { margin: 18px 0 6px; font-family: var(--font-titoli); font-size: 24px; }
+.riga-modulo .tipo-modulo {
+  flex: none; padding: 2px 8px;
+  border-radius: 8px; background: var(--testo); color: #fff;
+  font-size: 15px; font-weight: 800;
+}
+.scelta-bambino {
+  flex-basis: 100%; width: 100%;
+  min-height: 48px; padding: 8px 10px;
+  border: 2px solid var(--linea); border-radius: 10px;
+  background: var(--carta); color: var(--testo);
+  font: inherit; font-size: 17px;
+}
+.riga-modulo.salvato .nome-piu { color: var(--grigio); }
+.stato-riga.fatto { color: var(--g); }
+.banner-carica {
+  margin: 0 0 18px; padding: 14px 16px;
+  background: #fff8e6;
+  border: 3px solid #e0a040; border-radius: 16px;
+  font-size: 18px;
+}
+.banner-carica h2 { margin: 0 0 6px; font-family: var(--font-titoli); font-size: 24px; }
+.banner-carica p { margin: 0 0 8px; }
+.banner-carica .forte { font-weight: 800; }
+.riga-genitori { margin: 10px 0; padding: 10px 12px; background: var(--carta); border-radius: 12px; }
+.riga-genitori p { font-weight: 600; }
+.avvisi-modulo { margin: 8px 0 12px; padding-left: 22px; color: #7a4300; font-weight: 600; }
+.avvisi-modulo li { margin-bottom: 6px; }
+.da-controllare {
+  padding: 8px 10px;
+  background: #fff6d6;
+  outline: 2px dashed #e0a040; outline-offset: 0;
+  border-radius: 12px;
+}
+.da-controllare > span::after { content: " (da controllare)"; color: #7a4300; font-weight: 700; }

@@ -138,6 +138,7 @@
     </header>
 
     <form id="modulo-bambino" class="pagina modulo" novalidate>
+      <section id="banner-carica" class="banner-carica" aria-live="polite" hidden></section>
       <h1 id="titolo-modulo" class="nome-grande">Aggiungi bambino</h1>
 
       <!-- Foto + nome -->
@@ -283,6 +284,27 @@
   </main>
 
   <!-- ================= Backup e dati ================= -->
+  <main id="vista-carica" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-indietro>‹ Elenco</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <div class="pagina">
+      <h1 class="nome-grande">Carica moduli</h1>
+      <p class="nota-dati">Scegli i moduli C1 e C2 in PDF compilati al computer: puoi sceglierne tanti insieme.
+        L'app legge i campi, trova il bambino e ti fa controllare ogni modulo prima di salvarlo. I PDF restano sul telefono.</p>
+      <label for="file-moduli" class="tasto-grande tasto-file">Scegli i PDF</label>
+      <input id="file-moduli" class="nascosto" type="file" accept="application/pdf,.pdf" multiple tabindex="-1">
+      <p class="nota-dati">I moduli scritti a mano (scansioni o foto) non si possono leggere: inseriscili con Modifica.</p>
+      <section id="esito-moduli" class="esito-moduli" aria-live="polite"></section>
+      <div class="barra-salva">
+        <button id="tasto-controlla-moduli" type="button" class="tasto-grande" hidden>Controlla e salva</button>
+      </div>
+    </div>
+  </main>
+
   <main id="vista-piu" hidden>
     <header class="testata testata-scheda">
       <div class="riga-titolo">
@@ -382,6 +404,7 @@
   </main>
 
   <script src="archivio.js"></script>
+  <script src="pdfmoduli.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
