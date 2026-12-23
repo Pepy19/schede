@@ -230,10 +230,19 @@ function bloccoAllergie(b) {
     el("h2", null, "⚠ Allergie"),
     (a.elenco || []).map(x => el("div", { class: "allergia" },
       el("p", { class: "cosa" }, x.cosa),
-      voce("Sintomi", x.sintomi),
-      voce("Cosa fare", x.cosaFare)
+      tendina("Sintomi", x.sintomi, "Sintomi: non indicati"),
+      tendina("Cosa fare", x.cosaFare, "Cosa fare: non indicato")
     ))
   );
+}
+
+// Tendina chiusa all'apertura: un tocco la apre, un altro la chiude.
+// Se il testo manca, niente tendina (non si perde un tocco per trovarla vuota).
+function tendina(titolo, testo, senzaTesto) {
+  if (!testo) return el("p", { class: "tendina-vuota" }, senzaTesto);
+  return el("details", { class: "tendina" },
+    el("summary", null, titolo),
+    el("p", { class: "testo-libero" }, testo));
 }
 
 function bloccoTesto(titolo, dato) {
@@ -490,6 +499,7 @@ function riempiModulo(b) {
   moduloPer = b ? b.scheda : "nuovo";
   modulo.reset();
   erroreModulo.hidden = true;
+  erroreFoto.hidden = true;
   titoloModulo.textContent = b ? "Modifica" : "Aggiungi bambino";
   tastoElimina.hidden = !b;
   for (const def of Object.values(CAMPI_RIPETIBILI)) def.contenitore.replaceChildren();
@@ -671,40 +681,67 @@ document.getElementById("tasto-modifica").addEventListener("click", () => {
 
 // ---------- Foto: ritagliata quadrata e rimpicciolita, resta solo sul telefono ----------
 
-async function preparaFoto(file) {
-  const indirizzo = URL.createObjectURL(file);
+const erroreFoto = document.getElementById("errore-foto");
+
+// Apre l'immagine. Prima prova il modo più adatto all'iPhone (rispetta anche la rotazione
+// della foto), poi quello classico.
+async function apriImmagine(copia) {
+  if (window.createImageBitmap) {
+    try {
+      const bmp = await createImageBitmap(copia, { imageOrientation: "from-image" });
+      return { sorgente: bmp, larghezza: bmp.width, altezza: bmp.height, chiudi: () => bmp.close() };
+    } catch (e) { /* si prova il modo classico */ }
+  }
+  const indirizzo = URL.createObjectURL(copia);
   try {
-    const img = await new Promise((ok, ko) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = () => ko(new Error("Foto non leggibile"));
-      i.src = indirizzo;
-    });
-    const lato = Math.min(img.naturalWidth, img.naturalHeight);
-    const tela = document.createElement("canvas");
-    tela.width = tela.height = LATO_FOTO;
-    const disegno = tela.getContext("2d");
-    disegno.imageSmoothingQuality = "high";
-    disegno.drawImage(img, (img.naturalWidth - lato) / 2, (img.naturalHeight - lato) / 2, lato, lato,
-      0, 0, LATO_FOTO, LATO_FOTO);
-    return tela.toDataURL("image/jpeg", 0.8);
+    const img = new Image();
+    img.src = indirizzo;
+    await img.decode();
+    return { sorgente: img, larghezza: img.naturalWidth, altezza: img.naturalHeight, chiudi: () => {} };
   } finally {
     URL.revokeObjectURL(indirizzo);
   }
 }
 
+async function preparaFoto(file) {
+  // Prima copio la foto nella memoria dell'app: la copia temporanea dell'iPhone può sparire.
+  const copia = new Blob([await file.arrayBuffer()], { type: file.type || "image/jpeg" });
+  const immagine = await apriImmagine(copia);
+  try {
+    const { larghezza, altezza } = immagine;
+    if (!larghezza || !altezza) throw new Error("immagine vuota");
+    const lato = Math.min(larghezza, altezza);
+    const tela = document.createElement("canvas");
+    tela.width = tela.height = LATO_FOTO;
+    const disegno = tela.getContext("2d");
+    disegno.imageSmoothingQuality = "high";
+    disegno.drawImage(immagine.sorgente, (larghezza - lato) / 2, (altezza - lato) / 2, lato, lato,
+      0, 0, LATO_FOTO, LATO_FOTO);
+    const risultato = tela.toDataURL("image/jpeg", 0.8);
+    if (!fotoValida(risultato)) throw new Error("tela non disegnata");
+    return risultato;
+  } finally {
+    immagine.chiudi();
+  }
+}
+
 fileFoto.addEventListener("change", async () => {
   const file = fileFoto.files && fileFoto.files[0];
-  fileFoto.value = "";
   if (!file) return;
   fotoInCorso = true;
+  erroreFoto.hidden = true;
   anteprimaFoto.classList.add("in-corso");
+  anteprimaFoto.replaceChildren(el("span", { class: "preparo" }, "Preparo la foto…"));
   try {
     fotoModulo = await preparaFoto(file);
     erroreModulo.hidden = true;
   } catch (e) {
-    mostraErrore("Non riesco a leggere questa foto. Prova con un'altra.");
+    erroreFoto.textContent = `Non riesco a leggere questa foto. Prova con un'altra. ` +
+      `(dettaglio: ${e && e.name ? e.name : "errore"}${e && e.message ? " – " + e.message : ""}; ` +
+      `${file.type || "tipo sconosciuto"}, ${Math.round(file.size / 1024)} KB)`;
+    erroreFoto.hidden = false;
   } finally {
+    fileFoto.value = ""; // solo ora: così si può scegliere di nuovo la stessa foto
     fotoInCorso = false;
     anteprimaFoto.classList.remove("in-corso");
     mostraFotoModulo();
@@ -713,6 +750,7 @@ fileFoto.addEventListener("change", async () => {
 
 tastoTogliFoto.addEventListener("click", () => {
   fotoModulo = null;
+  erroreFoto.hidden = true;
   mostraFotoModulo();
 });
 

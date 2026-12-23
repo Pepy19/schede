@@ -638,3 +638,40 @@ body[data-gruppo="cerchio"] .tasto-aggiungi-voce { color: var(--g-scuro); border
   border-top: 1px solid var(--linea);
 }
 .barra-salva .errore-modulo { margin-bottom: 10px; }
+
+/* ================= Allergie: tendine "Sintomi" e "Cosa fare" (chiuse all'apertura) ================= */
+.tendina {
+  margin: 8px 0 0;
+  border: 2px solid #f0b3ba;
+  border-radius: 12px;
+  background: var(--carta);
+}
+.tendina summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 52px;
+  padding: 0 14px;
+  font-size: 21px; font-weight: 700;
+  color: var(--pericolo);
+  cursor: pointer;
+  list-style: none;
+}
+.tendina summary::-webkit-details-marker { display: none; }
+.tendina summary::after {
+  content: "";
+  width: 11px; height: 11px;
+  border-right: 3px solid currentColor; border-bottom: 3px solid currentColor;
+  transform: rotate(45deg) translateY(-3px);
+}
+.tendina[open] summary::after { transform: rotate(-135deg) translate(-3px, 0); }
+.tendina[open] summary { border-bottom: 1px solid #f0b3ba; }
+.tendina p { margin: 0; padding: 10px 14px 12px; font-size: 20px; }
+.tendina-vuota { margin: 8px 0 0 !important; font-size: 17px; color: var(--grigio); }
+
+/* Foto: in preparazione ed errori */
+.foto-modulo .preparo { font-size: 15px; font-weight: 600; line-height: 1.2; padding: 6px; text-align: center; }
+.errore-foto {
+  margin: -6px 0 14px; padding: 10px 14px;
+  background: var(--pericolo-chiaro); color: var(--pericolo);
+  border: 2px solid var(--pericolo); border-radius: 10px;
+  font-size: 17px; font-weight: 600;
+}
