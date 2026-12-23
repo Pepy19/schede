@@ -154,7 +154,7 @@ const Cassaforte = (() => {
 
   // Tentativi sbagliati (non sono dati personali, non serve cifrarli).
   async function leggiTentativi() {
-    return (await leggi("tentativi")) || { errori: 0, attesaFino: 0 };
+    return (await leggi("tentativi")) || { errori: 0, attesaRestante: 0 };
   }
   function scriviTentativi(t) {
     return scrivi("tentativi", t);

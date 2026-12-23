@@ -558,19 +558,40 @@ function attesaDopoErrori(errori) {
   return 0;
 }
 
+// Tentativi: { errori, attesaRestante (ms) }.
+// L'attesa scende solo con il tempo passato davvero sulla schermata del PIN
+// (performance.now), quindi spostare l'orologio del telefono non serve a saltarla.
+// Se l'app viene chiusa, alla riapertura l'attesa riparte da dove era rimasta.
 async function rispettaAttesa() {
-  for (;;) {
-    const t = await Cassaforte.leggiTentativi();
-    const resta = t.attesaFino - Date.now();
-    if (resta <= 0) return;
-    tastierinoAttivo(false);
-    const secondi = Math.ceil(resta / 1000);
+  const t = await Cassaforte.leggiTentativi();
+  const errori = Number(t.errori) || 0;
+  let restante = Number(t.attesaRestante) || 0;
+  if (restante <= 0) return;
+  tastierinoAttivo(false);
+  let prima = performance.now();
+  while (restante > 0) {
+    const secondi = Math.ceil(restante / 1000);
     const testo = secondi >= 60
       ? `${Math.floor(secondi / 60)}:${String(secondi % 60).padStart(2, "0")}`
       : `${secondi} secondi`;
     messaggioPin(`Troppi tentativi. Riprova tra ${testo}.`, false);
     await pausa(1000);
+    const ora = performance.now();
+    restante -= Math.min(ora - prima, 1500); // il tempo in secondo piano non conta
+    prima = ora;
+    await Cassaforte.scriviTentativi({ errori, attesaRestante: Math.max(0, restante) });
   }
+}
+
+// Conta il tentativo PRIMA di controllare il PIN: chiudere l'app a metà non aiuta.
+async function registraTentativo() {
+  const t = await Cassaforte.leggiTentativi();
+  const errori = (Number(t.errori) || 0) + 1;
+  await Cassaforte.scriviTentativi({ errori, attesaRestante: attesaDopoErrori(errori) });
+  return errori;
+}
+function azzeraTentativi() {
+  return Cassaforte.scriviTentativi({ errori: 0, attesaRestante: 0 });
 }
 
 async function flussoSblocca() {
@@ -590,21 +611,18 @@ async function flussoSblocca() {
     attendiConMessaggio("Controllo…");
     let dati;
     try {
+      await registraTentativo();
       dati = await Cassaforte.sblocca(risposta);
     } catch (e) {
       avviso = "Qualcosa non ha funzionato. Riprova; se succede ancora, chiudi e riapri l'app.";
       continue;
     }
     if (dati) {
-      await Cassaforte.scriviTentativi({ errori: 0, attesaFino: 0 });
+      await azzeraTentativi();
       messaggioPin("", false);
       entra(dati);
       return;
     }
-    const t = await Cassaforte.leggiTentativi();
-    const errori = t.errori + 1;
-    const attesa = attesaDopoErrori(errori);
-    await Cassaforte.scriviTentativi({ errori, attesaFino: attesa ? Date.now() + attesa : 0 });
     avviso = "PIN sbagliato.";
   }
 }
@@ -659,11 +677,23 @@ async function flussoCambiaPin() {
     mostraVista("impostazioni");
   };
 
+  // Stesso limite di tentativi dello sblocco.
+  pin.titolo.textContent = "PIN attuale";
+  pin.sottotitolo.textContent = "";
+  pin.secondario.hidden = true;
+  mostraVista("pin");
+  await rispettaAttesa();
   messaggioPin("", false);
   const attuale = await chiediPin({ titolo: "PIN attuale", secondario: annulla });
   if (attuale === "annulla") return fine("");
   attendiConMessaggio("Controllo…");
-  if (!(await Cassaforte.pinGiusto(attuale))) return fine("PIN attuale sbagliato: il PIN non è cambiato.");
+  const errori = await registraTentativo();
+  if (!(await Cassaforte.pinGiusto(attuale))) {
+    // Troppi errori anche qui: l'app si blocca e chiede il PIN (con l'attesa).
+    if (errori >= 5) { messaggioPin("", false); bloccaApp(); return; }
+    return fine("PIN attuale sbagliato: il PIN non è cambiato.");
+  }
+  await azzeraTentativi();
 
   let avviso = "";
   for (;;) {
