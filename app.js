@@ -103,6 +103,15 @@ function haFarmaciScaduti(b) {
   return Boolean(b.farmaci && b.farmaci.stato === "si" && (b.farmaci.elenco || []).some(scaduto));
 }
 
+// Solo date nel formato "AAAA-MM-GG" (le altre diventano vuote).
+function dataSicura(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+}
+// Solo testo, e non troppo lungo.
+function testoSicuro(v, massimo = 5000) {
+  return typeof v === "string" ? v.slice(0, massimo) : "";
+}
+
 function formattaData(iso) {
   if (!iso) return "";
   const [anno, mese, giorno] = iso.split("-");
@@ -343,14 +352,16 @@ function fineAnnoScout() {
 }
 
 function orariValidi(x) {
-  return [...new Set((x.orari || []).map(o => String(o).slice(0, 5)).filter(o => /^([01]\d|2[0-3]):[0-5]\d$/.test(o)))].sort();
+  const orari = Array.isArray(x.orari) ? x.orari : [];
+  return [...new Set(orari.map(String).filter(o => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(o)).map(o => o.slice(0, 5)))].sort();
 }
 
 // Da quando a quando suonano i promemoria (da oggi in poi). null = periodo già finito.
 function periodoPromemoria(x) {
   const oggi = oggiISO();
-  const inizio = x.dal && x.dal > oggi ? x.dal : oggi;
-  const fine = x.al || fineAnnoScout();
+  const dal = dataSicura(x.dal), al = dataSicura(x.al); // solo date "AAAA-MM-GG" arrivano nel file .ics
+  const inizio = dal && dal > oggi ? dal : oggi;
+  const fine = al || fineAnnoScout();
   return fine >= inizio ? { inizio, fine } : null;
 }
 
@@ -1150,11 +1161,65 @@ document.getElementById("tasto-salva-backup").addEventListener("click", async ()
   scriviEsito(esitoBackup, "Backup salvato. Ricordati la password: senza, il file non si apre.");
 });
 
-// Controllo leggero di quello che arriva da un backup (deve sembrare una scheda dell'app).
-function schedaValida(b) {
-  return b && typeof b === "object" && Number.isInteger(b.scheda) && b.scheda > 0 &&
-    typeof b.nome === "string" && typeof b.cognome === "string" &&
-    ["branco", "cerchio"].includes(b.gruppo) && [1, 2, 3].includes(b.anno);
+// Ricostruisce una scheda arrivata da un backup prendendo SOLO i campi previsti, ognuno del tipo giusto.
+// Restituisce null se la scheda non è valida (allora si rifiuta tutto il file).
+function normalizzaScheda(b) {
+  if (!b || typeof b !== "object" || !Number.isSafeInteger(b.scheda) || b.scheda < 1) return null;
+  if (!["branco", "cerchio"].includes(b.gruppo) || ![1, 2, 3].includes(b.anno)) return null;
+  const nome = testoSicuro(b.nome, 100).trim(), cognome = testoSicuro(b.cognome, 100).trim();
+  if (!nome || !cognome) return null;
+  const telefono = v => testoSicuro(v, 40).replace(/[^+\d ]/g, "").trim();
+  const STATI = ["si", "nessuna", "non_compilato"];
+  const stato = (d, ammessi) => (d && typeof d === "object" && ammessi.includes(d.stato) ? d.stato : "non_compilato");
+  const elenco = d => (d && Array.isArray(d.elenco) ? d.elenco.filter(x => x && typeof x === "object").slice(0, 50) : []);
+  const testi = (x, campi) => Object.fromEntries(campi.map(c => [c, testoSicuro(x[c])]));
+  const conTesto = d => {
+    const st = stato(d, STATI);
+    return st === "si" ? { stato: st, testo: testoSicuro(d.testo) } : { stato: st };
+  };
+
+  const scheda = { scheda: b.scheda, gruppo: b.gruppo, anno: b.anno, nome, cognome, mamma: telefono(b.mamma), papa: telefono(b.papa) };
+  if (fotoValida(b.foto)) scheda.foto = b.foto;
+
+  const statoAllergie = stato(b.allergie, STATI);
+  scheda.allergie = statoAllergie === "si"
+    ? { stato: "si", elenco: elenco(b.allergie).map(x => testi(x, ["cosa", "sintomi", "cosaFare"])) }
+    : { stato: statoAllergie };
+  scheda.intolleranze = conTesto(b.intolleranze);
+  scheda.patologie = conTesto(b.patologie);
+
+  const statoFarmaci = stato(b.farmaci, STATI);
+  scheda.farmaci = statoFarmaci === "si"
+    ? { stato: "si", elenco: elenco(b.farmaci).map(x => {
+        const f = {
+          ...testi(x, ["nome", "dose", "via", "conservazione", "allarme", "capo", "sostituto"]),
+          documentazione: ["completa", "incompleta"].includes(x.documentazione) ? x.documentazione : "mancante",
+          salvavita: x.salvavita === true,
+          autoSomministrazione: x.autoSomministrazione === true,
+          orari: orariValidi(x),
+          dal: dataSicura(x.dal),
+          al: dataSicura(x.al)
+        };
+        if (x.calendario && typeof x.calendario === "object") {
+          f.calendario = { orari: orariValidi(x.calendario), dal: dataSicura(x.calendario.dal), al: dataSicura(x.calendario.al) };
+        }
+        return f;
+      }) }
+    : { stato: statoFarmaci };
+
+  const statoBanco = stato(b.daBanco, ["autorizzati", "non_autorizzati", "non_compilato"]);
+  scheda.daBanco = statoBanco === "autorizzati"
+    ? { stato: statoBanco, elenco: elenco(b.daBanco).map(x => testi(x, ["farmaco", "perCosa", "dose", "controindicazioni"])) }
+    : { stato: statoBanco };
+  return scheda;
+}
+
+// Tutte le schede del backup ripulite, oppure null se anche una sola non va (o i numeri di scheda si ripetono).
+function normalizzaBackup(elenco) {
+  const schede = elenco.map(normalizzaScheda);
+  if (schede.some(x => !x)) return null;
+  if (new Set(schede.map(x => x.scheda)).size !== schede.length) return null;
+  return schede;
 }
 
 moduloRipristino.addEventListener("submit", async evento => {
@@ -1175,7 +1240,8 @@ moduloRipristino.addEventListener("submit", async evento => {
     tasto.disabled = false;
   }
   if (risultato.errore === "password") return scriviEsito(esitoRipristino, "Password sbagliata.", true);
-  if (risultato.errore || !risultato.bambini.every(schedaValida)) {
+  const schede = risultato.errore ? null : normalizzaBackup(risultato.bambini);
+  if (!schede) {
     return scriviEsito(esitoRipristino, "Questo file non è un backup di questa app.", true);
   }
   scriviEsito(esitoRipristino, "");
@@ -1183,7 +1249,7 @@ moduloRipristino.addEventListener("submit", async evento => {
   if (!confirm(`Backup del ${quando} con ${risultato.bambini.length} bambini.\n\n` +
       `Sostituisce tutte le schede di adesso (${bambini.length}). Continuare?`)) return;
   const prima = bambini;
-  bambini = risultato.bambini;
+  bambini = schede;
   try {
     await salvaDati();
   } catch (e) {
