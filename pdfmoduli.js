@@ -160,7 +160,9 @@ const ModuliPdf = (() => {
     if (!s.startsWith("%PDF") && !s.slice(0, 1024).includes("%PDF")) throw new ErrorePdf("non-pdf");
     if (/\/Encrypt[\x00\t\n\f\r /<]/.test(s)) throw new ErrorePdf("protetto");
     const oggetti = new Map();
-    const budget = { usati: 0 };
+    const budget = { usati: 0, letti: 0 };
+    const LIMITE_LETTURA = 120 * 1024 * 1024; // caratteri letti in tutto dentro i flussi di oggetti
+    const LIMITE_OGGETTI = 200000;
     const cerca = /(\d+)[\x00\t\n\f\r ]+(\d+)[\x00\t\n\f\r ]+obj(?=[\x00\t\n\f\r <[(/%]|$)/g;
     let m;
     while ((m = cerca.exec(s))) {
@@ -190,6 +192,7 @@ const ModuliPdf = (() => {
         cerca.lastIndex = lettore.i;
       }
       oggetti.set(numero, { v, flusso });
+      if (oggetti.size > LIMITE_OGGETTI) throw new ErrorePdf("troppo-grande");
 
       // Oggetti compressi dentro un "flusso di oggetti".
       if (flusso && v && v.Type && v.Type.n === "ObjStm" && Number.isInteger(v.N) && v.N > 0 && v.N < 100000) {
@@ -198,9 +201,15 @@ const ModuliPdf = (() => {
           const indice = new Lettore(testo);
           const coppie = [];
           for (let k = 0; k < v.N; k++) coppie.push([indice.valore(), indice.valore()]);
+          let ultima = -1;
           for (const [n, posizione] of coppie) {
-            if (!Number.isInteger(n) || !Number.isInteger(posizione)) continue;
-            try { oggetti.set(n, { v: new Lettore(testo, v.First + posizione).valore(), flusso: null }); } catch (e) { /* salta */ }
+            // Le posizioni devono crescere: niente oggetti letti più volte.
+            if (!Number.isInteger(n) || !Number.isInteger(posizione) || posizione <= ultima) continue;
+            ultima = posizione;
+            const lettore = new Lettore(testo, v.First + posizione);
+            try { oggetti.set(n, { v: lettore.valore(), flusso: null }); } catch (e) { /* salta */ }
+            budget.letti += Math.max(0, lettore.i - (v.First + posizione));
+            if (budget.letti > LIMITE_LETTURA || oggetti.size > LIMITE_OGGETTI) throw new ErrorePdf("troppo-grande");
           }
         } catch (e) {
           if (e instanceof ErrorePdf) throw e;
@@ -257,7 +266,10 @@ const ModuliPdf = (() => {
     };
     const campi = new Map();
     const visti = new Set();
+    const vistiOggetti = new WeakSet();
+    let visite = 0;
     const visita = (rif, prefisso, ereditato, profondita) => {
+      if (++visite > 20000) throw new ErrorePdf("troppo-grande");
       if (profondita > 30) return;
       if (rif && rif.r !== undefined) {
         if (visti.has(rif.r)) return;
@@ -265,6 +277,8 @@ const ModuliPdf = (() => {
       }
       const d = risolvi(rif);
       if (!d || typeof d !== "object" || Array.isArray(d)) return;
+      if (vistiOggetti.has(d)) return;
+      vistiOggetti.add(d);
       const t = d.T !== undefined ? testoPdf(risolvi(d.T)) : null;
       const nome = t === null ? prefisso : (prefisso ? `${prefisso}.${t}` : t);
       const tipo = d.FT ? (risolvi(d.FT) || {}).n : ereditato.tipo;

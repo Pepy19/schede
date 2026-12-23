@@ -1068,8 +1068,11 @@ function apriControllo(i) {
   const m = codaModuli[i];
   // Se nel frattempo la scheda nuova è stata creata (es. dal C1), il C2 va sulla stessa scheda.
   if (typeof m.scelta === "string" && m.scelta.startsWith("nuovo")) {
-    const creata = schedeCreateOra.get(chiaveNome(m.dati.bambino));
-    if (creata && trovaBambino(creata)) m.scelta = creata;
+    // Solo il modulo "gemello" (il C2 dopo il C1, o il contrario) dello stesso bambino, se il nome torna ancora.
+    const k = chiaveNome(m.dati.bambino);
+    const creata = k ? schedeCreateOra.get(k) : null;
+    const b = creata ? trovaBambino(creata.scheda) : null;
+    if (b && creata.tipo !== m.dati.tipo && chiaveNome(`${b.cognome} ${b.nome}`) === k) m.scelta = b.scheda;
   }
   const vecchio = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
   if (typeof m.scelta === "number" && !vecchio) {
@@ -1659,7 +1662,8 @@ modulo.addEventListener("submit", async evento => {
   if (daCancellare.length) avvisaCalendario(bambino.nome, daCancellare);
   if (moduloInControllo !== null && codaModuli[moduloInControllo]) {
     const m = codaModuli[moduloInControllo];
-    if (nuovo) schedeCreateOra.set(chiaveNome(m.dati.bambino), bambino.scheda);
+    const k = chiaveNome(m.dati.bambino);
+    if (nuovo && k) schedeCreateOra.set(k, { scheda: bambino.scheda, tipo: m.dati.tipo });
     m.stato = "salvato";
     m.scelta = bambino.scheda;
     codaModuli.forEach(collegaModulo); // il C2 dello stesso bambino trova la scheda appena creata
