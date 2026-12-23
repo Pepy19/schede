@@ -762,3 +762,24 @@ body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
 .salva-backup .nota-piccola { margin-top: 8px; }
 .campo input.campo-file { min-height: 0; padding: 10px; font-size: 17px; }
 #vista-dati .sezione-modulo { padding-bottom: 16px; }
+
+/* ================= Tappa 8: uscita dei passaggi e zona Extra ================= */
+.sezione.anno-extra { --colore-anno: #7d857f; --chiaro-anno: #e9ecea; --testo-anno: #fff; }
+.etichetta-anno.anno-extra { background: #7d857f; color: #fff; }
+.scelta.anno-extra:has(input:checked) { background: #7d857f; border-color: #7d857f; color: #fff; }
+.nota-extra { margin: 0; padding: 10px 16px; font-size: 16px; color: var(--grigio); background: var(--carta); }
+.nota-extra-scheda {
+  margin: 0 0 14px; padding: 10px 14px;
+  background: #e9ecea; color: #3d433f;
+  border-radius: 12px; font-size: 17px; font-weight: 600;
+}
+.avviso-passaggi {
+  margin: 0 0 16px; padding: 14px 16px;
+  background: var(--carta);
+  border: 3px solid var(--g); border-radius: 16px;
+}
+.avviso-passaggi h2 { margin: 0 0 6px; font-family: var(--font-titoli); font-size: 24px; }
+.avviso-passaggi p { margin: 0 0 12px; font-size: 18px; }
+body[data-gruppo="cerchio"] .avviso-passaggi { border-color: var(--g-scuro); }
+.zona-pericolo h2 { color: var(--pericolo); }
+.zona-pericolo .tasto-elimina { margin-top: 0; }

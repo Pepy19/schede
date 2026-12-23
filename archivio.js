@@ -48,7 +48,11 @@ const Archivio = (() => {
   }
 
   function salva(dati) {
-    return operazione("readwrite", a => a.put({ versione: 2, bambini: dati.bambini }, "chiaro"));
+    return operazione("readwrite", a => a.put({
+      versione: 2,
+      bambini: dati.bambini,
+      ultimoScalo: dati.ultimoScalo || "" // giorno dell'ultima "uscita dei passaggi"
+    }, "chiaro"));
   }
 
   // Chiede a Safari di non cancellare i dati da solo.

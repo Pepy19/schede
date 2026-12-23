@@ -1,9 +1,11 @@
-// Schede Mediche – Tappa 7: senza PIN, scheda completa, foto, farmaci, promemoria, backup cifrato.
+// Schede Mediche – Tappa 8: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
 // L'elenco dei bambini (salvato solo sul telefono, vedi archivio.js).
 let bambini = [];
+// Giorno dell'ultima "uscita dei passaggi" (AAAA-MM-GG), "" se mai fatta.
+let ultimoScalo = "";
 
 // L'app gira sul PC di casa (prove) e non su GitHub?
 const inLocale = /^(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(location.hostname);
@@ -25,8 +27,8 @@ const NOME_GRUPPO = { branco: "Branco", cerchio: "Cerchio" };
 
 // Quali sezioni sono aperte, per ogni gruppo (all'inizio tutte).
 const sezioniAperte = {
-  branco: { 1: true, 2: true, 3: true },
-  cerchio: { 1: true, 2: true, 3: true }
+  branco: { 1: true, 2: true, 3: true, extra: false },
+  cerchio: { 1: true, 2: true, 3: true, extra: false }
 };
 
 const viste = {
@@ -132,6 +134,7 @@ function contenutoFoto(foto, testoIniziali) {
 }
 
 function etichettaAnno(b) {
+  if (b.extra) return el("span", { class: "etichetta-anno anno-extra" }, "Extra");
   return el("span", { class: `etichetta-anno anno-${b.anno}` }, NOME_ANNO[b.anno]);
 }
 function etichettaGruppo(b) {
@@ -179,10 +182,11 @@ function mostraElenco() {
     contenitoreElenco.append(el("p", { class: "avviso-vuoto" },
       "Nessun bambino ancora. Aggiungi il primo con il tasto qui sotto."));
   }
+  if (scaloDovuto()) contenitoreElenco.append(avvisoUscitaPassaggi());
   const aperte = sezioniAperte[gruppoAttivo];
   for (const anno of ANNI) {
     const delAnno = bambini
-      .filter(b => b.gruppo === gruppoAttivo && b.anno === anno.numero)
+      .filter(b => b.gruppo === gruppoAttivo && b.anno === anno.numero && !b.extra)
       .sort(confrontaNomi);
     const sezione = el("details", { class: `sezione anno-${anno.numero}`, open: aperte[anno.numero] },
       el("summary", null,
@@ -194,6 +198,22 @@ function mostraElenco() {
         : el("p", { class: "vuoto" }, "Nessun bambino in questo anno")
     );
     sezione.addEventListener("toggle", () => { aperte[anno.numero] = sezione.open; });
+    contenitoreElenco.append(sezione);
+  }
+
+  // Zona Extra: chi è uscito con i passaggi, in attesa della cancellazione definitiva.
+  const extra = bambini.filter(b => b.gruppo === gruppoAttivo && b.extra).sort(confrontaNomi);
+  if (extra.length) {
+    const quando = extra.map(b => dataCancellazioneExtra(b.extra)).sort()[0];
+    const sezione = el("details", { class: "sezione anno-extra", open: aperte.extra },
+      el("summary", null,
+        el("span", { class: "titolo" }, "Extra"),
+        el("span", { class: "conteggio", "aria-label": `${extra.length} bambini` }, extra.length)
+      ),
+      el("p", { class: "nota-extra" }, `Usciti con i passaggi. Si cancellano definitivamente il ${formattaData(quando)}.`),
+      el("ul", { class: "lista" }, extra.map(b => rigaBambino(b, false)))
+    );
+    sezione.addEventListener("toggle", () => { aperte.extra = sezione.open; });
     contenitoreElenco.append(sezione);
   }
 
@@ -572,6 +592,8 @@ function mostraScheda(b) {
         tastoTelefono("Papà", b.papa)
       )
     ),
+    b.extra ? el("p", { class: "nota-extra-scheda" },
+      `In Extra (uscito con i passaggi): la scheda si cancella definitivamente il ${formattaData(dataCancellazioneExtra(b.extra))}.`) : null,
     bloccoAllergie(b),
     bloccoTesto("Intolleranze ed esigenze alimentari", b.intolleranze),
     bloccoTesto("Patologie da segnalare", b.patologie),
@@ -648,11 +670,110 @@ function aggiornaVista() {
   }
 }
 
+// ---------- Uscita dei passaggi (metà ottobre) e zona Extra ----------
+// Dal 15 ottobre compare l'avviso. Lo scalo: Terzo anno -> Extra, Secondo -> Terzo, Primo -> Secondo,
+// in Branco e Cerchio. Gli Extra si cancellano definitivamente un mese dopo lo scalo.
+
+// Stesso giorno del mese dopo (se quel giorno non esiste, l'ultimo del mese).
+function dataCancellazioneExtra(iso) {
+  const [a, m, g] = iso.split("-").map(Number);
+  const anno = m === 12 ? a + 1 : a, mese = m === 12 ? 1 : m + 1;
+  const giorni = new Date(anno, mese, 0).getDate();
+  return `${anno}-${String(mese).padStart(2, "0")}-${String(Math.min(g, giorni)).padStart(2, "0")}`;
+}
+
+function scaloDovuto() {
+  const oggi = oggiISO();
+  const soglia = `${oggi.slice(0, 4)}-10-15`;
+  return oggi >= soglia && (!ultimoScalo || ultimoScalo < soglia) &&
+    bambini.some(b => !b.extra);
+}
+
+function avvisoUscitaPassaggi() {
+  return el("section", { class: "avviso-passaggi" },
+    el("h2", null, "Uscita dei passaggi"),
+    el("p", null, "Terzo anno in Extra, Secondo anno diventa Terzo, Primo anno diventa Secondo. In Branco e Cerchio."),
+    el("button", { type: "button", class: "tasto-grande", onclick: faiUscitaPassaggi }, "Fai l'uscita dei passaggi"));
+}
+
+async function faiUscitaPassaggi() {
+  const oggi = oggiISO();
+  const fine = formattaData(dataCancellazioneExtra(oggi));
+  const attivi = bambini.filter(b => !b.extra);
+  const terzi = attivi.filter(b => b.anno === 3);
+  if (!confirm("Uscita dei passaggi, in Branco e Cerchio:\n\n" +
+      `• Terzo anno → Extra (${terzi.length}): si cancellano definitivamente il ${fine}\n` +
+      "• Secondo anno → Terzo\n• Primo anno → Secondo\n\nContinuare?")) return;
+  if (!confirm("Sei sicuro? Lo scalo non si può annullare (solo da un backup).")) return;
+
+  const vecchiExtra = bambini.filter(b => b.extra).length;
+  const prima = { bambini, ultimoScalo };
+  bambini = attivi.map(b => (b.anno === 3 ? { ...b, extra: oggi } : { ...b, anno: b.anno + 1 }));
+  ultimoScalo = oggi;
+  try {
+    await salvaDati();
+  } catch (e) {
+    ({ bambini, ultimoScalo } = prima);
+    alert("Non sono riuscito a fare lo scalo. Riprova.");
+    return;
+  }
+  const quanti = n => bambini.filter(b => !b.extra && b.anno === n).length;
+  alert("Uscita dei passaggi fatta.\n\n" +
+    `Extra: ${terzi.length} (cancellati definitivamente il ${fine})\n` +
+    `Terzo anno: ${quanti(3)}\nSecondo anno: ${quanti(2)}\nPrimo anno: 0` +
+    (vecchiExtra ? `\n\nTolti anche ${vecchiExtra} Extra rimasti dall'anno prima.` : ""));
+  const conPromemoria = terzi.filter(b => ((b.farmaci && b.farmaci.elenco) || []).some(f => f.calendario));
+  if (conPromemoria.length) {
+    alert("Ricordati di cancellare dal Calendario gli eventi " +
+      conPromemoria.map(b => `"Medicine ${b.nome}"`).join(", ") + ".");
+  }
+  vaiAllElenco();
+  mostraElenco();
+}
+
+// All'apertura: cancella definitivamente gli Extra di cui è passato un mese dallo scalo.
+async function pulisciExtraScaduti() {
+  const oggi = oggiISO();
+  const daTogliere = bambini.filter(b => b.extra && oggi >= dataCancellazioneExtra(b.extra));
+  if (!daTogliere.length) return;
+  const prima = bambini;
+  bambini = bambini.filter(b => !daTogliere.includes(b));
+  try {
+    await salvaDati();
+  } catch (e) {
+    bambini = prima;
+    return;
+  }
+  mostraElenco();
+  alert(`${daTogliere.length === 1 ? "1 scheda Extra cancellata" : `${daTogliere.length} schede Extra cancellate`} ` +
+    "definitivamente (un mese dopo l'uscita dei passaggi).");
+  const conPromemoria = daTogliere.filter(b => ((b.farmaci && b.farmaci.elenco) || []).some(f => f.calendario));
+  if (conPromemoria.length) {
+    alert("Ricordati di cancellare dal Calendario gli eventi " +
+      conPromemoria.map(b => `"Medicine ${b.nome}"`).join(", ") + ".");
+  }
+}
+
+// "Cancella tutto" (in fondo a Backup e dati): doppia conferma.
+async function cancellaTuttoDalTelefono() {
+  if (!confirm(`Cancellare TUTTE le schede (${bambini.length} bambini) da questo telefono?`)) return;
+  if (!confirm("Ultima conferma: le schede non si potranno recuperare (solo da un backup). Cancellare tutto?")) return;
+  try {
+    await Archivio.cancellaTutto();
+  } catch (e) {
+    alert("Non sono riuscito a cancellare. Chiudi e riapri l'app, poi riprova.");
+    return;
+  }
+  alert("Fatto: tutte le schede sono cancellate.\n\n" +
+    "Ricordati di eliminare anche i file di backup (app File) e gli eventi \"Medicine\" dal Calendario.");
+  location.reload();
+}
+
 // ---------- Salvataggio ----------
 
 async function salvaDati() {
   if (modoProva) return;
-  await Archivio.salva({ bambini });
+  await Archivio.salva({ bambini, ultimoScalo });
 }
 
 // ---------- Modulo: aggiungi / modifica ----------
@@ -664,6 +785,7 @@ const anteprimaFoto = document.getElementById("anteprima-foto");
 const fileFoto = document.getElementById("file-foto");
 const tastoTogliFoto = document.getElementById("togli-foto");
 const tastoElimina = document.getElementById("tasto-elimina");
+const sceltaExtra = document.getElementById("scelta-extra");
 
 let moduloPer = null;      // "nuovo", oppure il numero di scheda in modifica
 let fotoModulo = null;     // foto attuale nel modulo (data URL) o null
@@ -892,7 +1014,9 @@ function riempiModulo(b) {
   modulo.elements.nome.value = dati.nome || "";
   modulo.elements.cognome.value = dati.cognome || "";
   modulo.elements.gruppo.value = dati.gruppo || "";
-  modulo.elements.anno.value = dati.anno ? String(dati.anno) : "";
+  // La scelta "Extra" compare solo per chi è già in Extra.
+  sceltaExtra.hidden = !dati.extra;
+  modulo.elements.anno.value = dati.extra ? "extra" : dati.anno ? String(dati.anno) : "";
   modulo.elements.mamma.value = dati.mamma || "";
   modulo.elements.papa.value = dati.papa || "";
 
@@ -932,7 +1056,9 @@ function leggiModulo() {
   const e = modulo.elements;
   const testo = nome => e[nome].value.trim().replace(/[ \t]+/g, " ");
   const nome = testo("nome"), cognome = testo("cognome");
-  const gruppo = e.gruppo.value, anno = Number(e.anno.value);
+  const gruppo = e.gruppo.value;
+  const restaExtra = e.anno.value === "extra";
+  const anno = restaExtra ? 3 : Number(e.anno.value);
   const mamma = pulisciTelefono(e.mamma.value), papa = pulisciTelefono(e.papa.value);
 
   if (!nome) return { errore: "Manca il nome.", campo: e.nome };
@@ -996,7 +1122,8 @@ function leggiModulo() {
       intolleranze, patologie,
       farmaci: farmaciStato === "si" ? { stato: "si", elenco: farmaci.map(x => x.farmaco) } : { stato: farmaciStato },
       daBanco: daBancoStato === "autorizzati" ? { stato: "autorizzati", elenco: daBanco } : { stato: daBancoStato }
-    }
+    },
+    restaExtra
   };
 }
 
@@ -1034,6 +1161,8 @@ modulo.addEventListener("submit", async evento => {
     ? { scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1, ...letto.bambino }
     : { ...vecchio, ...letto.bambino, scheda: vecchio.scheda };
   if (!bambino.foto) delete bambino.foto;
+  // Chi era in Extra resta in Extra, a meno che nel modulo si scelga un anno.
+  if (!(letto.restaExtra && vecchio && vecchio.extra)) delete bambino.extra;
   const daCancellare = promemoriaCambiati(vecchio, bambino);
 
   const prima = bambini;
@@ -1079,6 +1208,9 @@ tastoElimina.addEventListener("click", async () => {
   vaiAllElenco();
   if (((b.farmaci && b.farmaci.elenco) || []).some(f => f.calendario)) avvisaCalendario(b.nome);
 });
+
+document.getElementById("tasto-passaggi").addEventListener("click", faiUscitaPassaggi);
+document.getElementById("tasto-cancella-tutto").addEventListener("click", cancellaTuttoDalTelefono);
 
 document.getElementById("tasto-modifica").addEventListener("click", () => {
   const m = location.hash.match(/^#scheda-(\d+)$/);
@@ -1180,6 +1312,7 @@ function normalizzaScheda(b) {
 
   const scheda = { scheda: b.scheda, gruppo: b.gruppo, anno: b.anno, nome, cognome, mamma: telefono(b.mamma), papa: telefono(b.papa) };
   if (fotoValida(b.foto)) scheda.foto = b.foto;
+  if (b.anno === 3 && dataSicura(b.extra)) scheda.extra = b.extra;
 
   const statoAllergie = stato(b.allergie, STATI);
   scheda.allergie = statoAllergie === "si"
@@ -1499,9 +1632,11 @@ async function chiediDiCancellare() {
 
 function entra(dati) {
   bambini = dati && Array.isArray(dati.bambini) ? dati.bambini : [];
+  ultimoScalo = (dati && dataSicura(dati.ultimoScalo)) || "";
   appAperta = true;
   scegliGruppo(gruppoAttivo);
   aggiornaVista();
+  pulisciExtraScaduti();
 }
 
 // ---------- Privacy: nell'elenco delle app aperte dell'iPhone non si vedono i dati ----------
