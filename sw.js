@@ -3,7 +3,9 @@
 // Ad ogni aggiornamento dell'app cambiare VERSIONE: alla riapertura successiva l'app si aggiorna.
 "use strict";
 
-const VERSIONE = "schede-v11";
+const VERSIONE = "schede-v12";
+// File temporaneo del promemoria per il Calendario: lo prepara l'app, resta solo sul telefono.
+const CACHE_PROMEMORIA = "promemoria";
 const FILE = [
   "./",
   "index.html",
@@ -28,7 +30,7 @@ self.addEventListener("install", evento => {
 self.addEventListener("activate", evento => {
   evento.waitUntil(
     caches.keys()
-      .then(nomi => Promise.all(nomi.filter(n => n !== VERSIONE).map(n => caches.delete(n))))
+      .then(nomi => Promise.all(nomi.filter(n => n !== VERSIONE && n !== CACHE_PROMEMORIA).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
@@ -36,6 +38,18 @@ self.addEventListener("activate", evento => {
 self.addEventListener("fetch", evento => {
   const richiesta = evento.request;
   if (richiesta.method !== "GET" || new URL(richiesta.url).origin !== location.origin) return;
+
+  // "promemoria.ics": il file per il Calendario preparato dall'app (mai chiesto a internet).
+  if (new URL(richiesta.url).pathname.endsWith("/promemoria.ics")) {
+    evento.respondWith(
+      caches.open(CACHE_PROMEMORIA)
+        .then(cache => cache.match(richiesta, { ignoreSearch: true }))
+        .then(file => file || new Response("Promemoria non più disponibile: riprova dalla scheda.", {
+          status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" }
+        }))
+    );
+    return;
+  }
 
   evento.respondWith(
     caches.match(richiesta, { ignoreSearch: true }).then(salvato =>

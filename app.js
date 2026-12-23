@@ -402,13 +402,41 @@ function creaIcs(b, x) {
   return righe.map(piegaRiga).join("\r\n") + "\r\n";
 }
 
+// Il file del promemoria resta per poco nella memoria dell'app sul telefono (mai su internet):
+// la parte offline dell'app (sw.js) lo dà all'iPhone come "file del calendario".
+const CACHE_PROMEMORIA = "promemoria";
+const indirizzoPromemoria = () => new URL("promemoria.ics", location.href).href;
+
+function cancellaPromemoriaTemporaneo() {
+  if (window.caches) caches.delete(CACHE_PROMEMORIA).catch(() => { /* non importa */ });
+}
+
+async function preparaFileCalendario(ics) {
+  const cache = await caches.open(CACHE_PROMEMORIA);
+  await cache.put(indirizzoPromemoria(), new Response(ics, {
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": 'inline; filename="medicine.ics"',
+      "Cache-Control": "no-store"
+    }
+  }));
+  setTimeout(cancellaPromemoriaTemporaneo, 2 * 60 * 1000);
+  return `${indirizzoPromemoria()}?t=${Date.now()}`;
+}
+
 // Apre il file nel Calendario dell'iPhone ("Aggiungi tutti").
-function apriFileCalendario(ics) {
-  const link = document.createElement("a");
-  link.href = "data:text/calendar;charset=utf-8," + encodeURIComponent(ics);
+async function apriFileCalendario(ics) {
+  if (navigator.serviceWorker && navigator.serviceWorker.controller && window.caches) {
+    location.href = await preparaFileCalendario(ics);
+    return;
+  }
+  // Senza la parte offline (es. sul PC di casa): il file si scarica.
+  const indirizzo = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  const link = el("a", { href: indirizzo, download: "medicine.ics" });
   document.body.append(link);
   link.click();
   link.remove();
+  setTimeout(() => URL.revokeObjectURL(indirizzo), 60 * 1000);
 }
 
 function fileIcs(b, ics) {
@@ -430,9 +458,14 @@ async function ricordaCalendario(b, x) {
   if (location.hash === `#scheda-${b.scheda}`) mostraScheda(aggiornato);
 }
 
-function aggiungiAlCalendario(b, x) {
-  apriFileCalendario(creaIcs(b, x)); // subito, finché vale il tocco sul tasto
-  ricordaCalendario(b, x);
+async function aggiungiAlCalendario(b, x) {
+  const ics = creaIcs(b, x);
+  await ricordaCalendario(b, x);
+  try {
+    await apriFileCalendario(ics);
+  } catch (e) {
+    alert("Non riesco ad aprire il Calendario. Prova con «Il Calendario non si apre? Condividi il file».");
+  }
 }
 
 async function condividiCalendario(b, x) {
@@ -1307,6 +1340,7 @@ async function avvia() {
   // Si parte sempre dall'elenco (mai da una scheda aperta l'ultima volta).
   history.replaceState(null, "", location.pathname + location.search);
   document.body.dataset.gruppo = gruppoAttivo;
+  cancellaPromemoriaTemporaneo(); // un vecchio file del promemoria, se c'è, non serve più
 
   if (modoProva) {
     document.getElementById("striscia-prova").hidden = false;
