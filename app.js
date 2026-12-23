@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 8: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
+// Schede Mediche – Tappa 9: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -36,7 +36,8 @@ const viste = {
   elenco: document.getElementById("vista-elenco"),
   scheda: document.getElementById("vista-scheda"),
   modulo: document.getElementById("vista-modulo"),
-  dati: document.getElementById("vista-dati")
+  dati: document.getElementById("vista-dati"),
+  piu: document.getElementById("vista-piu")
 };
 const contenitoreElenco = document.getElementById("elenco");
 const contenitoreScheda = document.getElementById("scheda");
@@ -219,6 +220,8 @@ function mostraElenco() {
 
   contenitoreElenco.append(el("button", { type: "button", class: "tasto-aggiungi", onclick: () => apriPagina("aggiungi") },
     "+ Aggiungi bambino"));
+  contenitoreElenco.append(el("button", { type: "button", class: "tasto-piu", onclick: () => apriPagina("piu") },
+    "Aggiungi più bambini (incolla un elenco)"));
   contenitoreElenco.append(el("button", { type: "button", class: "tasto-link tasto-dati", onclick: () => apriPagina("dati") },
     "Backup e dati"));
 }
@@ -652,6 +655,9 @@ function aggiornaVista() {
     if (viste.dati.hidden) { preparaPaginaDati(); window.scrollTo(0, 0); }
     document.body.dataset.gruppo = gruppoAttivo;
     mostraVista("dati");
+  } else if (hash === "#piu") {
+    if (viste.piu.hidden) { preparaPaginaPiu(); window.scrollTo(0, 0); }
+    mostraVista("piu");
   } else if (hash === "#aggiungi") {
     if (moduloPer !== "nuovo") riempiModulo(null);
     mostraVista("modulo");
@@ -669,6 +675,220 @@ function aggiornaVista() {
     delete viste.modulo.dataset.aperto;
   }
 }
+
+// ---------- Aggiungi più bambini: incolli l'elenco, l'app crea le schede ----------
+// Formato: un bambino per riga, "Cognome Nome". L'anno in un titolo ("Primo anno (13)")
+// oppure in fondo alla riga ("Rossi Mario 2", "Rossi Mario, secondo", "Rossi Mario II").
+// Tutto resta sul telefono: il testo incollato non va da nessuna parte.
+
+const vistaPiu = {
+  testo: document.getElementById("testo-piu"),
+  nomePrima: document.getElementById("nome-prima"),
+  anteprima: document.getElementById("anteprima-piu"),
+  crea: document.getElementById("tasto-crea-piu")
+};
+// Dove finisce il cognome, scelto a mano con il tasto "Sposta" (chiave: testo della riga).
+const divisioniScelte = new Map();
+let righePiu = [];
+
+const PAROLA_ANNO = { primo: 1, secondo: 2, terzo: 3, primi: 1, secondi: 2, terzi: 3, i: 1, ii: 2, iii: 3, 1: 1, 2: 2, 3: 3 };
+const PARTICELLE = ["de", "di", "da", "del", "della", "dello", "dei", "degli", "delle", "dal", "dalla", "dalle", "lo", "la", "li", "le", "van", "von", "san", "santa"];
+
+// "Primo anno (13)", "PRIMO ANNO", "1° anno - 13", "Anno 2", "II anno:" -> { anno, atteso }
+function leggiTitoloAnno(riga) {
+  const r = riga.toLowerCase().trim();
+  let m = r.match(/^(primo|secondo|terzo|primi|secondi|terzi|iii|ii|i|[123])\s*[°ºª^]?\s*ann[oi]\b(.*)$/);
+  if (!m) {
+    const m2 = r.match(/^ann[oi]\s*([123])\b(.*)$/);
+    if (m2) m = [m2[0], m2[1], m2[2]];
+  }
+  if (!m || !/^[\s:()\-–—.\d]*$/.test(m[2])) return null;
+  const numero = m[2].match(/\d+/);
+  return { anno: PAROLA_ANNO[m[1]], atteso: numero ? Number(numero[0]) : null };
+}
+
+// "mario" / "MARIO" -> "Mario"; "D'ANGELO" -> "D'Angelo"; "McLean" resta com'è.
+function maiuscoleGiuste(parola) {
+  if (parola !== parola.toUpperCase() && parola !== parola.toLowerCase()) return parola;
+  return parola.toLowerCase().replace(/(^|['’\-])(\p{L})/gu, (_, prima, lettera) => prima + lettera.toUpperCase());
+}
+
+function divisioneNormale(parole, nomePrima) {
+  const particella = p => PARTICELLE.includes(p.toLowerCase()) || /['’]$/.test(p);
+  if (nomePrima) {
+    let k = 1;
+    while (k < parole.length - 1 && particella(parole[parole.length - k - 1])) k++;
+    return k;
+  }
+  let k = 1;
+  while (k < parole.length - 1 && particella(parole[k - 1])) k++;
+  return k;
+}
+
+function analizzaElenco(testo, gruppo, nomePrima) {
+  const righe = [];
+  const titoli = [];
+  let annoCorrente = null, titolo = null;
+  const giaPresenti = new Set(bambini.filter(b => b.gruppo === gruppo)
+    .map(b => `${semplifica(b.cognome)}|${semplifica(b.nome)}`));
+  const visti = new Set();
+
+  for (const grezza of String(testo).split(/\r?\n/)) {
+    let riga = grezza.replace(/\u00a0/g, " ").trim();
+    if (!riga) continue;
+    const t = leggiTitoloAnno(riga.replace(/\t/g, " "));
+    if (t) {
+      annoCorrente = t.anno;
+      titolo = { anno: t.anno, atteso: t.atteso, trovati: 0 };
+      titoli.push(titolo);
+      continue;
+    }
+    if (titolo) titolo.trovati++;
+
+    // Colonne copiate da una tabella: via la prima se è solo un numero d'ordine.
+    if (riga.includes("\t")) {
+      const colonne = riga.split("\t").map(c => c.trim()).filter(Boolean);
+      if (colonne.length >= 3 && /^\d+$/.test(colonne[0])) colonne.shift();
+      riga = colonne.join(" ");
+    }
+    riga = riga.replace(/^\d+\s*[.)\-–]\s*/, "").replace(/^[•*\-–]\s*/, "");
+
+    // Anno in fondo alla riga.
+    let anno = null;
+    const fine = riga.match(/[\s,;]+(?:\(?\s*(primo|secondo|terzo|iii|ii|i|[123])\s*[°ºª]?\s*\)?(?:\s*anno)?|anno\s*([123]))\s*$/i);
+    if (fine) {
+      anno = PAROLA_ANNO[(fine[1] || fine[2]).toLowerCase()];
+      riga = riga.slice(0, fine.index);
+    }
+    const testoNome = riga.replace(/[,;:]+/g, " ").replace(/\s+/g, " ").trim().replace(/[.\-–]+$/, "").trim();
+    const voce = { testo: grezza.trim(), anno: anno || annoCorrente };
+    const parole = testoNome.split(" ").filter(p => /\p{L}/u.test(p)).map(maiuscoleGiuste);
+
+    if (parole.length < 2) {
+      righe.push({ ...voce, stato: "errore", errore: "Servono cognome e nome" });
+      continue;
+    }
+    const chiaveDivisione = `${semplifica(testoNome)}|${nomePrima ? 1 : 0}`;
+    let k = divisioniScelte.get(chiaveDivisione) || divisioneNormale(parole, nomePrima);
+    if (k >= parole.length) k = 1;
+    const cognome = (nomePrima ? parole.slice(parole.length - k) : parole.slice(0, k)).join(" ");
+    const nome = (nomePrima ? parole.slice(0, parole.length - k) : parole.slice(k)).join(" ");
+    Object.assign(voce, { cognome, nome, k, parole: parole.length, chiaveDivisione });
+
+    if (!voce.anno) {
+      righe.push({ ...voce, stato: "errore", errore: "Manca l'anno: mettilo in fondo alla riga o in un titolo sopra" });
+      continue;
+    }
+    const chiave = `${semplifica(cognome)}|${semplifica(nome)}`;
+    if (giaPresenti.has(chiave)) righe.push({ ...voce, stato: "presente" });
+    else if (visti.has(chiave)) righe.push({ ...voce, stato: "ripetuto" });
+    else { visti.add(chiave); righe.push({ ...voce, stato: "nuovo" }); }
+  }
+
+  const avvisi = titoli
+    .filter(t => t.atteso !== null && t.atteso !== t.trovati)
+    .map(t => `${NOME_ANNO[t.anno]}: il titolo dice ${t.atteso}, ma sotto ci sono ${t.trovati} righe. Controlla che non manchi nessuno.`);
+  return { righe, avvisi };
+}
+
+function gruppoPiu() {
+  const scelto = document.querySelector('input[name="gruppo-piu"]:checked');
+  return scelto ? scelto.value : gruppoAttivo;
+}
+
+function mostraAnteprimaPiu() {
+  const gruppo = gruppoPiu();
+  document.body.dataset.gruppo = gruppo;
+  const { righe, avvisi } = analizzaElenco(vistaPiu.testo.value, gruppo, vistaPiu.nomePrima.checked);
+  righePiu = righe;
+  const nuove = righe.filter(r => r.stato === "nuovo");
+  const perAnno = n => nuove.filter(r => r.anno === n).length;
+  const errori = righe.filter(r => r.stato === "errore").length;
+  const saltate = righe.filter(r => r.stato === "presente" || r.stato === "ripetuto").length;
+
+  vistaPiu.crea.disabled = nuove.length === 0;
+  vistaPiu.crea.textContent = nuove.length
+    ? `Crea ${nuove.length === 1 ? "1 scheda" : `${nuove.length} schede`} nel ${NOME_GRUPPO[gruppo]}`
+    : "Crea le schede";
+
+  if (!righe.length) { vistaPiu.anteprima.replaceChildren(); return; }
+
+  const etichettaStato = r => {
+    if (r.stato === "errore") return el("span", { class: "stato-riga errore" }, r.errore);
+    if (r.stato === "presente") return el("span", { class: "stato-riga saltata" }, "Già nell'app: la salto");
+    if (r.stato === "ripetuto") return el("span", { class: "stato-riga saltata" }, "Ripetuto nell'elenco: lo salto");
+    return null;
+  };
+  vistaPiu.anteprima.replaceChildren(
+    el("h2", null, "Anteprima"),
+    el("p", { class: "riepilogo-piu" },
+      `Nuove schede: ${nuove.length} (Terzo ${perAnno(3)}, Secondo ${perAnno(2)}, Primo ${perAnno(1)})`),
+    saltate ? el("p", { class: "riepilogo-piu" }, `Saltati: ${saltate}`) : null,
+    errori ? el("p", { class: "riepilogo-piu errore" }, `Da sistemare: ${errori} (non vengono create)`) : null,
+    ...avvisi.map(a => el("p", { class: "avviso-conteggio" }, a)),
+    el("p", { class: "nota-dati" }, "Il cognome è in grassetto. Se è diviso male, tocca \u201cSposta\u201d."),
+    el("ul", { class: "lista-piu" }, righe.map(r => el("li", { class: `riga-piu ${r.stato}` },
+      r.cognome
+        ? el("span", { class: "nome-piu" }, el("strong", null, r.cognome), " ", r.nome)
+        : el("span", { class: "nome-piu" }, r.testo),
+      r.anno && r.stato !== "errore" ? etichettaAnno({ anno: r.anno }) : null,
+      r.parole > 2 ? el("button", { type: "button", class: "tasto-sposta",
+        "aria-label": `Sposta la divisione tra cognome e nome di ${r.testo}`,
+        onclick: () => {
+          divisioniScelte.set(r.chiaveDivisione, r.k + 1 >= r.parole ? 1 : r.k + 1);
+          mostraAnteprimaPiu();
+        } }, "Sposta") : null,
+      etichettaStato(r)
+    )))
+  );
+}
+
+function preparaPaginaPiu() {
+  const radio = document.querySelector(`input[name="gruppo-piu"][value="${gruppoAttivo}"]`);
+  if (radio && !vistaPiu.testo.value) radio.checked = true;
+  mostraAnteprimaPiu();
+}
+
+let attesaAnteprima = null;
+vistaPiu.testo.addEventListener("input", () => {
+  clearTimeout(attesaAnteprima);
+  attesaAnteprima = setTimeout(mostraAnteprimaPiu, 250);
+});
+vistaPiu.nomePrima.addEventListener("change", mostraAnteprimaPiu);
+document.querySelectorAll('input[name="gruppo-piu"]').forEach(r => r.addEventListener("change", mostraAnteprimaPiu));
+
+vistaPiu.crea.addEventListener("click", async () => {
+  mostraAnteprimaPiu();
+  const gruppo = gruppoPiu();
+  const nuove = righePiu.filter(r => r.stato === "nuovo");
+  if (!nuove.length) return;
+  if (!confirm(`Creare ${nuove.length === 1 ? "1 scheda" : `${nuove.length} schede`} nel ${NOME_GRUPPO[gruppo]}?\n\n` +
+      "Saranno tutte \u201cNon compilato\u201d: poi le completi una per una.")) return;
+
+  let numero = bambini.reduce((max, b) => Math.max(max, b.scheda), 0);
+  const create = nuove.map(r => ({
+    scheda: ++numero, gruppo, anno: r.anno, nome: r.nome, cognome: r.cognome, mamma: "", papa: "",
+    allergie: { stato: "non_compilato" }, intolleranze: { stato: "non_compilato" },
+    patologie: { stato: "non_compilato" }, farmaci: { stato: "non_compilato" },
+    daBanco: { stato: "non_compilato" }
+  }));
+  const prima = bambini;
+  bambini = [...bambini, ...create];
+  try {
+    await salvaDati();
+  } catch (e) {
+    bambini = prima;
+    alert("Non sono riuscito a salvare le schede. Riprova.");
+    return;
+  }
+  vistaPiu.testo.value = "";
+  divisioniScelte.clear();
+  mostraAnteprimaPiu();
+  alert(`Fatto: ${create.length === 1 ? "1 scheda creata" : `${create.length} schede create`} nel ${NOME_GRUPPO[gruppo]}.\n\n` +
+    "Ora completale. Parti da chi ha allergie o farmaci.");
+  scegliGruppo(gruppo);
+  vaiAllElenco();
+});
 
 // ---------- Uscita dei passaggi (metà ottobre) e zona Extra ----------
 // Dal 15 ottobre compare l'avviso. Lo scalo: Terzo anno -> Extra, Secondo -> Terzo, Primo -> Secondo,

@@ -783,3 +783,44 @@ body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
 body[data-gruppo="cerchio"] .avviso-passaggi { border-color: var(--g-scuro); }
 .zona-pericolo h2 { color: var(--pericolo); }
 .zona-pericolo .tasto-elimina { margin-top: 0; }
+
+/* ================= Tappa 9: Aggiungi più bambini ================= */
+.tasto-piu {
+  display: block; width: 100%;
+  min-height: 52px; margin-top: 10px;
+  border: 2px solid var(--linea); border-radius: 14px;
+  background: var(--carta); color: var(--testo);
+  font-size: 18px; font-weight: 700;
+  cursor: pointer;
+}
+#testo-piu { min-height: 220px; font-size: 19px; line-height: 1.4; }
+.spunta { display: flex; gap: 12px; align-items: center; margin: 4px 0 18px; font-size: 18px; font-weight: 600; }
+.spunta input { width: 26px; height: 26px; flex: none; accent-color: var(--g); }
+.anteprima-piu h2 { margin: 8px 0 6px; font-family: var(--font-titoli); font-size: 24px; }
+.riepilogo-piu { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+.riepilogo-piu.errore { color: var(--pericolo); }
+.avviso-conteggio {
+  margin: 8px 0; padding: 10px 14px;
+  background: #fff4e0; color: #7a4300;
+  border: 2px solid #e0a040; border-radius: 12px;
+  font-size: 17px; font-weight: 600;
+}
+.lista-piu { list-style: none; margin: 10px 0 0; padding: 0; background: var(--carta); border-radius: 14px; overflow: hidden; }
+.riga-piu {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 10px 14px; border-bottom: 1px solid var(--linea);
+  font-size: 19px;
+}
+.riga-piu:last-child { border-bottom: none; }
+.riga-piu .nome-piu { flex: 1 1 auto; min-width: 0; }
+.riga-piu.presente .nome-piu, .riga-piu.ripetuto .nome-piu { color: var(--grigio); text-decoration: line-through; }
+.riga-piu.errore { background: var(--pericolo-chiaro); }
+.stato-riga { flex-basis: 100%; font-size: 16px; font-weight: 600; }
+.stato-riga.errore { color: var(--pericolo); }
+.stato-riga.saltata { color: var(--grigio); }
+.tasto-sposta {
+  min-height: 40px; padding: 0 12px;
+  border: 2px solid var(--linea); border-radius: 10px;
+  background: none; color: var(--testo);
+  font-size: 16px; font-weight: 700; cursor: pointer;
+}

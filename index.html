@@ -283,6 +283,39 @@
   </main>
 
   <!-- ================= Backup e dati ================= -->
+  <main id="vista-piu" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-indietro>‹ Elenco</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <div class="pagina">
+      <h1 class="nome-grande">Aggiungi più bambini</h1>
+
+      <fieldset class="scelte">
+        <legend>Gruppo</legend>
+        <label class="scelta gruppo-branco"><input type="radio" name="gruppo-piu" value="branco"> Branco</label>
+        <label class="scelta gruppo-cerchio"><input type="radio" name="gruppo-piu" value="cerchio"> Cerchio</label>
+      </fieldset>
+
+      <label class="campo">
+        <span>Incolla l'elenco</span>
+        <textarea id="testo-piu" rows="10" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          placeholder="Primo anno (2)&#10;Rossi Mario&#10;Bianchi Anna&#10;Secondo anno (1)&#10;Verdi Luca"></textarea>
+      </label>
+      <p class="nota-dati">Un bambino per riga, prima il cognome e poi il nome. L'anno va in un titolo sopra i nomi
+        (per esempio "Primo anno (13)") oppure in fondo alla riga (per esempio "Rossi Mario 2").</p>
+      <label class="spunta"><input id="nome-prima" type="checkbox"> Nell'elenco il nome viene prima del cognome</label>
+
+      <section id="anteprima-piu" class="anteprima-piu" aria-live="polite"></section>
+
+      <div class="barra-salva">
+        <button id="tasto-crea-piu" type="button" class="tasto-grande" disabled>Crea le schede</button>
+      </div>
+    </div>
+  </main>
+
   <main id="vista-dati" hidden>
     <header class="testata testata-scheda">
       <div class="riga-titolo">
