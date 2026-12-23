@@ -3,11 +3,12 @@
 // Ad ogni aggiornamento dell'app cambiare VERSIONE: alla riapertura successiva l'app si aggiorna.
 "use strict";
 
-const VERSIONE = "schede-v1";
+const VERSIONE = "schede-v2";
 const FILE = [
   "./",
   "index.html",
   "style.css",
+  "cassaforte.js",
   "app.js",
   "manifest.webmanifest",
   "icone/icona.svg",

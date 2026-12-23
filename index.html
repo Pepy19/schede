@@ -17,9 +17,10 @@
 </head>
 <body data-gruppo="branco">
 
-  <!-- I 7 punti neri della coccinella (usati nella testata del Cerchio) -->
+  <!-- Disegni riusati (tutti fatti a mano, niente da internet) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
+      <!-- I 7 punti neri della coccinella (testata del Cerchio) -->
       <g id="sette-punti" fill="#111">
         <circle cx="12" cy="24" r="9"/>
         <circle cx="38" cy="11" r="7"/>
@@ -29,20 +30,70 @@
         <circle cx="146" cy="13" r="9"/>
         <circle cx="168" cy="31" r="8"/>
       </g>
+      <!-- Lucchetto -->
+      <g id="lucchetto" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="currentColor" stroke="none"/>
+        <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
+      </g>
+      <!-- Ingranaggio -->
+      <g id="ingranaggio" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M5.5 18.5l1.9-1.9M16.6 7.4l1.9-1.9"/>
+        <circle cx="12" cy="12" r="6.6"/>
+      </g>
     </defs>
   </svg>
 
-  <!-- Schermata principale: Branco/Cerchio, Cerca, elenco per anno -->
-  <main id="vista-elenco">
+  <!-- Striscia "modalità prova" (solo sul PC di casa via Wi-Fi, senza HTTPS) -->
+  <p id="striscia-prova" class="striscia-prova" hidden>Modalità prova: dati inventati, senza PIN</p>
+
+  <!-- ================= Schermata PIN ================= -->
+  <main id="vista-pin" class="vista-pin" hidden>
+    <div class="pin-contenuto">
+      <svg class="pin-icona" viewBox="0 0 24 24" aria-hidden="true"><use href="#lucchetto"/></svg>
+      <h1 id="pin-titolo">Inserisci il PIN</h1>
+      <p id="pin-sottotitolo" class="pin-sottotitolo"></p>
+      <div id="pin-pallini" class="pin-pallini" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <p id="pin-messaggio" class="pin-messaggio" role="alert"></p>
+      <div id="tastierino" class="tastierino">
+        <button type="button" data-cifra="1">1</button>
+        <button type="button" data-cifra="2">2</button>
+        <button type="button" data-cifra="3">3</button>
+        <button type="button" data-cifra="4">4</button>
+        <button type="button" data-cifra="5">5</button>
+        <button type="button" data-cifra="6">6</button>
+        <button type="button" data-cifra="7">7</button>
+        <button type="button" data-cifra="8">8</button>
+        <button type="button" data-cifra="9">9</button>
+        <span></span>
+        <button type="button" data-cifra="0">0</button>
+        <button type="button" data-cancella aria-label="Cancella l'ultima cifra">⌫</button>
+      </div>
+      <button id="pin-secondario" type="button" class="pin-secondario" hidden></button>
+    </div>
+  </main>
+
+  <!-- ================= Schermata principale ================= -->
+  <main id="vista-elenco" hidden>
     <header class="testata">
       <div class="riga-titolo">
-        <h1>Schede mediche</h1>
+        <h1>Schede</h1>
         <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+        <div class="tasti-testata">
+          <button id="tasto-blocca" type="button" class="tasto-icona" aria-label="Blocca l'app">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lucchetto"/></svg>
+          </button>
+          <button id="tasto-impostazioni" type="button" class="tasto-icona" aria-label="Impostazioni">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ingranaggio"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="scelta-gruppo" role="group" aria-label="Scegli il gruppo">
         <button type="button" data-gruppo="branco" aria-pressed="true">
-          <!-- Zampa di lupo, disegnata a mano -->
+          <!-- Zampa di lupo -->
           <svg class="icona" viewBox="0 0 24 24" aria-hidden="true">
             <ellipse cx="5.2" cy="10" rx="2.1" ry="2.7" fill="currentColor"/>
             <ellipse cx="9.3" cy="5.6" rx="2.1" ry="2.8" fill="currentColor"/>
@@ -53,7 +104,7 @@
           Branco
         </button>
         <button type="button" data-gruppo="cerchio" aria-pressed="false">
-          <!-- Coccinella con 7 punti, disegnata a mano -->
+          <!-- Coccinella con 7 punti -->
           <svg class="icona" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="5.2" r="3.2" fill="#111"/>
             <ellipse cx="12" cy="14" rx="8.6" ry="8.2" fill="#e0262b" stroke="#111" stroke-width="1"/>
@@ -79,18 +130,76 @@
     <div id="elenco"></div>
   </main>
 
-  <!-- Scheda del bambino -->
+  <!-- ================= Scheda del bambino ================= -->
   <main id="vista-scheda" hidden>
     <header class="testata testata-scheda">
       <div class="riga-titolo">
-        <button id="tasto-indietro" class="indietro" type="button">‹ Elenco</button>
+        <button type="button" class="indietro" data-torna>‹ Elenco</button>
         <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
       </div>
     </header>
     <div id="scheda"></div>
   </main>
 
-  <!-- I dati inventati (prova/dati-prova.js) li carica app.js solo sul PC di casa. -->
+  <!-- ================= Aggiungi bambino (versione semplice) ================= -->
+  <main id="vista-modulo" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-torna>‹ Annulla</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <form id="modulo-bambino" class="pagina" novalidate>
+      <h1 class="nome-grande">Aggiungi bambino</h1>
+
+      <label class="campo">
+        <span>Nome</span>
+        <input name="nome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+      </label>
+      <label class="campo">
+        <span>Cognome</span>
+        <input name="cognome" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+      </label>
+
+      <fieldset class="scelte">
+        <legend>Gruppo</legend>
+        <label class="scelta gruppo-branco"><input type="radio" name="gruppo" value="branco"> Branco</label>
+        <label class="scelta gruppo-cerchio"><input type="radio" name="gruppo" value="cerchio"> Cerchio</label>
+      </fieldset>
+
+      <fieldset class="scelte scelte-anni">
+        <legend>Anno</legend>
+        <label class="scelta anno-3"><input type="radio" name="anno" value="3"> Terzo</label>
+        <label class="scelta anno-2"><input type="radio" name="anno" value="2"> Secondo</label>
+        <label class="scelta anno-1"><input type="radio" name="anno" value="1"> Primo</label>
+      </fieldset>
+
+      <p id="errore-modulo" class="errore-modulo" role="alert" hidden></p>
+      <button type="submit" class="tasto-grande">Salva</button>
+      <p class="nota">Allergie, farmaci, telefoni e foto si potranno aggiungere nella prossima tappa.</p>
+    </form>
+  </main>
+
+  <!-- ================= Impostazioni ================= -->
+  <main id="vista-impostazioni" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-torna>‹ Elenco</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <div class="pagina">
+      <h1 class="nome-grande">Impostazioni</h1>
+      <section class="blocco">
+        <h2>PIN</h2>
+        <p>L'app si blocca da sola dopo 5 minuti che non la usi.</p>
+        <button id="tasto-cambia-pin" type="button" class="tasto-grande">Cambia PIN</button>
+        <p id="esito-impostazioni" class="esito" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <script src="cassaforte.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

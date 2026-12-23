@@ -41,6 +41,8 @@ body[data-gruppo="cerchio"] {
 }
 
 * { box-sizing: border-box; }
+/* Ciò che è nascosto non si vede MAI, anche se una regola gli dà un display */
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 
 body {
@@ -80,7 +82,7 @@ body[data-gruppo="branco"] .testata {
   margin-bottom: 8px;
 }
 .testata-scheda .riga-titolo { margin-bottom: 0; }
-.puntini { width: 150px; height: 38px; flex: none; display: none; }
+.puntini { flex: 0 1 150px; min-width: 70px; height: 38px; display: none; }
 body[data-gruppo="cerchio"] .puntini { display: block; }
 
 .testata h1 {
@@ -344,4 +346,180 @@ body[data-gruppo="branco"] .foto { box-shadow: inset 0 -8px 0 var(--g-accento); 
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+}
+
+/* ================= Tasti nella testata (Blocca, Impostazioni) ================= */
+.tasti-testata { display: flex; gap: 8px; flex: none; }
+.tasto-icona {
+  width: 46px; height: 46px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%;
+  background: rgba(255, 255, 255, .18);
+  color: #fff;
+  cursor: pointer;
+}
+.tasto-icona svg { width: 24px; height: 24px; }
+.tasto-icona:active { background: rgba(255, 255, 255, .35); }
+body.prova .tasti-testata { display: none; }
+
+/* Striscia "modalità prova" */
+.striscia-prova {
+  margin: 0;
+  padding: calc(env(safe-area-inset-top) + 6px) 16px 6px;
+  background: #111; color: #f5c518;
+  font-size: 16px; font-weight: 600; text-align: center;
+}
+body.prova .testata { position: static; }
+
+/* Quando l'app va in secondo piano, nell'elenco delle app aperte non si vedono i dati */
+body.coperto main { visibility: hidden; }
+
+/* ================= Schermata PIN ================= */
+.vista-pin {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 24px);
+  background: var(--g);
+  color: #fff;
+}
+body[data-gruppo="branco"] .vista-pin { box-shadow: inset 0 -10px 0 var(--g-accento); }
+
+.pin-contenuto { width: 100%; max-width: 340px; text-align: center; }
+.pin-icona { width: 40px; height: 40px; opacity: .9; }
+.vista-pin h1 {
+  margin: 8px 0 6px;
+  font-family: var(--font-titoli);
+  font-size: 26px; font-weight: 700; line-height: 1.2;
+}
+.pin-sottotitolo { margin: 0 auto 8px; font-size: 17px; opacity: .9; max-width: 32ch; }
+.pin-sottotitolo:empty { display: none; }
+
+.pin-pallini { display: flex; justify-content: center; gap: 16px; margin: 22px 0 10px; }
+.pin-pallini span {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid #fff;
+}
+.pin-pallini span.pieno { background: #fff; }
+.pin-pallini.trema { animation: trema .4s; }
+@keyframes trema {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-12px); }
+  40%, 80% { transform: translateX(12px); }
+}
+
+.pin-messaggio { min-height: 52px; margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+.pin-messaggio.errore {
+  color: var(--g);
+  background: #fff;
+  border-radius: 10px;
+  padding: 6px 10px;
+  min-height: 0;
+  display: inline-block;
+}
+
+.tastierino {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px;
+  justify-items: center;
+}
+.tastierino button {
+  width: 78px; height: 78px;
+  border: none; border-radius: 50%;
+  background: rgba(255, 255, 255, .2);
+  color: #fff;
+  font-family: var(--font-titoli);
+  font-size: 32px; font-weight: 600;
+  cursor: pointer;
+}
+.tastierino button:active { background: rgba(255, 255, 255, .45); }
+.tastierino button:disabled { opacity: .4; }
+.tastierino button[data-cancella] { background: none; font-size: 28px; }
+
+.pin-secondario {
+  margin-top: 22px;
+  min-height: 48px;
+  padding: 0 14px;
+  background: none; border: none;
+  color: #fff;
+  font-size: 18px; text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ================= Pagine con moduli ================= */
+.pagina { padding: 18px 14px 64px; }
+
+.tasto-aggiungi {
+  display: block; width: 100%;
+  min-height: 60px;
+  margin-top: 4px;
+  border: 3px dashed var(--g);
+  border-radius: 14px;
+  background: var(--carta);
+  color: var(--g);
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+  cursor: pointer;
+}
+
+.campo { display: block; margin-bottom: 16px; }
+.campo span { display: block; margin-bottom: 4px; font-weight: 600; }
+.campo input {
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  font-size: 21px;
+  border: 2px solid var(--linea);
+  border-radius: 12px;
+  background: var(--carta);
+  color: var(--testo);
+}
+.campo input:focus { outline: none; border-color: var(--g); }
+
+.scelte {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  margin: 0 0 18px; padding: 0; border: none;
+}
+.scelte-anni { grid-template-columns: 1fr 1fr 1fr; }
+.scelte legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.scelta {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 56px;
+  border: 3px solid var(--linea);
+  border-radius: 12px;
+  background: var(--carta);
+  font-family: var(--font-titoli);
+  font-size: 20px; font-weight: 700;
+  cursor: pointer;
+}
+.scelta input { position: absolute; opacity: 0; pointer-events: none; }
+.scelta:has(input:focus-visible) { outline: 3px solid var(--anno1); outline-offset: 2px; }
+.scelta.gruppo-branco:has(input:checked)  { background: #1e5631; border-color: #1e5631; color: #f5c518; }
+.scelta.gruppo-cerchio:has(input:checked) { background: #d62828; border-color: #d62828; color: #fff; }
+.scelta.anno-3:has(input:checked) { background: var(--anno3); border-color: var(--anno3); color: var(--anno3-testo); }
+.scelta.anno-2:has(input:checked) { background: var(--anno2); border-color: var(--anno2); color: var(--anno2-testo); }
+.scelta.anno-1:has(input:checked) { background: var(--anno1); border-color: var(--anno1); color: var(--anno1-testo); }
+
+.tasto-grande {
+  display: block; width: 100%;
+  min-height: 58px;
+  border: none; border-radius: 14px;
+  background: var(--g);
+  color: #fff;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+  cursor: pointer;
+}
+.errore-modulo {
+  margin: 0 0 14px; padding: 10px 14px;
+  background: var(--pericolo-chiaro); color: var(--pericolo);
+  border: 2px solid var(--pericolo); border-radius: 10px;
+  font-weight: 600;
+}
+.nota { margin-top: 14px; font-size: 17px; color: var(--grigio); }
+.esito { margin: 12px 0 0; font-weight: 600; }
+.esito:empty { display: none; }
+.blocco .tasto-grande { margin-top: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-pallini.trema { animation: none; }
 }
