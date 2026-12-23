@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 4: senza PIN, scheda completa, modifica, elimina, foto.
+// Schede Mediche – Tappa 5: senza PIN, scheda completa, modifica, elimina, foto, farmaci.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -91,6 +91,17 @@ function haAllergie(b) {
   return b.allergie && b.allergie.stato === "si";
 }
 
+// Data di oggi del telefono (ora locale) nel formato "AAAA-MM-GG".
+function oggiISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const scaduto = x => Boolean(x.al) && x.al < oggiISO();
+const nonIniziato = x => Boolean(x.dal) && x.dal > oggiISO();
+function haFarmaciScaduti(b) {
+  return Boolean(b.farmaci && b.farmaci.stato === "si" && (b.farmaci.elenco || []).some(scaduto));
+}
+
 function formattaData(iso) {
   if (!iso) return "";
   const [anno, mese, giorno] = iso.split("-");
@@ -126,6 +137,7 @@ function rigaBambino(b, conDettagli) {
     el("button", { class: "riga", type: "button", onclick: () => apriPagina(`scheda-${b.scheda}`) },
       el("span", { class: "nome" }, el("span", { class: "cognome" }, b.cognome), " ", b.nome),
       haAllergie(b) ? el("span", { class: "segno-allergie" }, "⚠ Allergie") : null,
+      haFarmaciScaduti(b) ? el("span", { class: "segno-scaduto" }, "Farmaco scaduto") : null,
       conDettagli ? el("span", { class: "dettagli" }, etichettaGruppo(b), etichettaAnno(b)) : null
     )
   );
@@ -253,25 +265,43 @@ function bloccoTesto(titolo, dato) {
   );
 }
 
+function testoPeriodo(x) {
+  if (x.dal && x.al) return `dal ${formattaData(x.dal)} al ${formattaData(x.al)}`;
+  if (x.dal) return `dal ${formattaData(x.dal)}`;
+  if (x.al) return `fino al ${formattaData(x.al)}`;
+  return "Tutto l'anno";
+}
+
 function bloccoFarmaci(b) {
   const f = b.farmaci || { stato: "non_compilato" };
   if (f.stato !== "si") {
     return el("section", { class: "blocco" }, el("h2", null, "Farmaci"), testoStato(f.stato, "Nessun farmaco"));
   }
+  // I farmaci scaduti vanno in fondo.
+  const elenco = [...(f.elenco || [])].sort((x, y) => Number(scaduto(x)) - Number(scaduto(y)));
   return el("section", { class: "blocco" },
     el("h2", null, "Farmaci"),
-    (f.elenco || []).map(x => el("div", { class: "farmaco" },
-      el("p", { class: "nome-farmaco" }, x.nome),
+    elenco.map(x => el("div", { class: `farmaco${scaduto(x) ? " farmaco-scaduto" : ""}` },
+      el("p", { class: "nome-farmaco" }, x.nome,
+        x.salvavita ? el("span", { class: "etichetta-salvavita" }, "Salvavita") : null),
+      scaduto(x)
+        ? el("div", { class: "avviso-scaduto", role: "alert" },
+            el("strong", null, `Scaduto il ${formattaData(x.al)}`),
+            "Non va dato. Cancellalo dalla scheda.",
+            el("button", { type: "button", class: "tasto-cancella-farmaco", onclick: () => cancellaFarmaco(b, x) },
+              "Cancella questo farmaco"))
+        : null,
       x.documentazione !== "completa"
         ? el("div", { class: "avviso-rosso", role: "alert" },
             el("strong", null, "⛔ Non somministrare"),
-            `Documentazione medica ${x.documentazione === "mancante" ? "mancante" : "incompleta"}. Promemoria disattivato.`)
+            `Documentazione medica ${x.documentazione === "incompleta" ? "incompleta" : "mancante"}. Promemoria disattivato.`)
         : null,
+      !scaduto(x) && nonIniziato(x) ? el("p", { class: "nota-inizio" }, `Inizia il ${formattaData(x.dal)}`) : null,
       el("div", { class: "voce" }, el("span", { class: "etichetta" }, "Salvavita"), siNo(x.salvavita, "salvavita-si")),
       voce("Dose", x.dose),
       voce("Via", x.via),
       voce("Orari", x.orari && x.orari.length ? x.orari.join(", ") : "Solo al bisogno"),
-      voce("Periodo", x.dal || x.al ? `dal ${formattaData(x.dal)} al ${formattaData(x.al)}` : ""),
+      voce("Periodo", testoPeriodo(x)),
       voce("Conservazione", x.conservazione),
       voce("Segnali di allarme e cosa fare", x.allarme),
       el("div", { class: "voce" }, el("span", { class: "etichetta" }, "Auto-somministrazione"), siNo(x.autoSomministrazione)),
@@ -279,6 +309,23 @@ function bloccoFarmaci(b) {
       voce("Sostituto", x.sostituto)
     ))
   );
+}
+
+// "Cancella questo farmaco" (farmaci scaduti): conferma, salva, aggiorna la scheda.
+async function cancellaFarmaco(b, farmaco) {
+  if (!confirm(`Cancellare il farmaco «${farmaco.nome}» dalla scheda di ${b.nome} ${b.cognome}?`)) return;
+  const restanti = b.farmaci.elenco.filter(x => x !== farmaco);
+  const aggiornato = { ...b, farmaci: restanti.length ? { stato: "si", elenco: restanti } : { stato: "nessuna" } };
+  const prima = bambini;
+  bambini = bambini.map(x => (x.scheda === b.scheda ? aggiornato : x));
+  try {
+    await salvaDati();
+  } catch (e) {
+    bambini = prima;
+    alert("Non sono riuscito a cancellare il farmaco. Riprova.");
+    return;
+  }
+  mostraScheda(aggiornato);
 }
 
 function bloccoDaBanco(b) {
@@ -474,6 +521,132 @@ function leggiVoci(tipo) {
     .filter(x => Object.values(x).some(Boolean)); // le voci tutte vuote non contano
 }
 
+// ---------- Farmaci prescritti nel modulo ----------
+
+const contenitoreFarmaci = document.getElementById("elenco-farmaci");
+let contaFarmaci = 0; // per dare nomi unici ai tasti di ogni farmaco
+
+// Gruppo di tasti a scelta (Sì / No, Completa / Incompleta / Mancante).
+function gruppoScelte(legenda, nome, opzioni, valore) {
+  return el("fieldset", { class: `scelte scelte-stato${opzioni.length === 3 ? " scelte-tre" : ""}` },
+    el("legend", null, legenda),
+    opzioni.map(([v, testo, classe]) => {
+      const input = el("input", { type: "radio", name: nome, value: v });
+      input.checked = v === valore;
+      return el("label", { class: `scelta ${classe}` }, input, " ", testo);
+    }));
+}
+
+function rigaOrario(valore) {
+  const input = el("input", { type: "time", "data-orario": "", "aria-label": "Orario" });
+  input.value = valore || "";
+  const riga = el("div", { class: "riga-orario" }, input,
+    el("button", { type: "button", class: "tasto-togli", onclick: () => riga.remove() }, "Togli"));
+  return riga;
+}
+
+function aggiungiFarmaco(valori) {
+  const x = valori || {};
+  const n = ++contaFarmaci;
+  const campoTesto = (campo, etichetta, extra) => {
+    const input = el("input", { type: "text", autocomplete: "off", "data-campo": campo, ...(extra || {}) });
+    input.value = x[campo] || "";
+    return el("label", { class: "campo" }, el("span", null, etichetta), input);
+  };
+  const campoData = (campo, etichetta) => {
+    const input = el("input", { type: "date", "data-campo": campo });
+    input.value = x[campo] || "";
+    return el("label", { class: "campo" }, el("span", null, etichetta), input);
+  };
+  const areaTesto = (campo, etichetta) => {
+    const area = el("textarea", { rows: 3, "data-campo": campo });
+    area.value = x[campo] || "";
+    return el("label", { class: "campo" }, el("span", null, etichetta), area);
+  };
+  const orari = el("div", { class: "elenco-orari" }, (x.orari || []).map(rigaOrario));
+  const documentazione = ["completa", "incompleta"].includes(x.documentazione) ? x.documentazione : "mancante";
+
+  const voce = el("div", { class: "voce-ripetibile voce-farmaco", "data-n": n },
+    el("div", { class: "testa-voce" },
+      el("span", { class: "titolo-voce" }, "Farmaco"),
+      el("button", { type: "button", class: "tasto-togli", onclick: () => { voce.remove(); numeraFarmaci(); } }, "Togli")
+    ),
+    campoTesto("nome", "Nome del farmaco"),
+    gruppoScelte("Documentazione medica", `farmaco${n}-documentazione`, [
+      ["completa", "Completa", "stato-nessuna"],
+      ["incompleta", "Incompleta", "stato-si pericolo"],
+      ["mancante", "Mancante", "stato-si pericolo"]
+    ], documentazione),
+    gruppoScelte("Salvavita", `farmaco${n}-salvavita`, [
+      ["si", "Sì", "stato-si pericolo"],
+      ["no", "No", "neutra"]
+    ], x.salvavita ? "si" : "no"),
+    campoTesto("dose", "Dose"),
+    campoTesto("via", "Via", { list: "vie-farmaco", placeholder: "Es. bocca, inalatore" }),
+    el("div", { class: "campo" },
+      el("span", null, "Orari"),
+      orari,
+      el("button", { type: "button", class: "tasto-aggiungi-orario", onclick: () => {
+        const riga = rigaOrario("");
+        orari.append(riga);
+        riga.querySelector("input").focus();
+      } }, "+ Aggiungi orario"),
+      el("p", { class: "nota-piccola" }, "Senza orari: solo al bisogno.")
+    ),
+    el("div", { class: "periodo" }, campoData("dal", "Dal"), campoData("al", "Al")),
+    el("p", { class: "nota-piccola nota-periodo" }, "Senza date: tutto l'anno."),
+    campoTesto("conservazione", "Conservazione"),
+    areaTesto("allarme", "Segnali di allarme e cosa fare"),
+    gruppoScelte("Auto-somministrazione", `farmaco${n}-auto`, [
+      ["si", "Sì", "neutra"],
+      ["no", "No", "neutra"]
+    ], x.autoSomministrazione ? "si" : "no"),
+    campoTesto("capo", "Capo incaricato"),
+    campoTesto("sostituto", "Sostituto")
+  );
+  contenitoreFarmaci.append(voce);
+  numeraFarmaci();
+  return voce;
+}
+
+function numeraFarmaci() {
+  const voci = contenitoreFarmaci.querySelectorAll(".voce-farmaco");
+  voci.forEach((v, i) => {
+    v.querySelector(".titolo-voce").textContent = voci.length > 1 ? `Farmaco ${i + 1}` : "Farmaco";
+  });
+}
+
+// Legge i farmaci del modulo: [{ voce, farmaco }]. I farmaci lasciati del tutto vuoti non contano.
+function leggiFarmaci() {
+  return [...contenitoreFarmaci.querySelectorAll(".voce-farmaco")].map(v => {
+    const testo = campo => v.querySelector(`[data-campo="${campo}"]`).value.trim();
+    const scelta = nome => {
+      const input = v.querySelector(`input[name="farmaco${v.dataset.n}-${nome}"]:checked`);
+      return input ? input.value : "";
+    };
+    const orari = [...new Set([...v.querySelectorAll("[data-orario]")].map(i => i.value).filter(Boolean))].sort();
+    return {
+      voce: v,
+      farmaco: {
+        nome: testo("nome"),
+        documentazione: scelta("documentazione") || "mancante",
+        salvavita: scelta("salvavita") === "si",
+        dose: testo("dose"),
+        via: testo("via"),
+        orari,
+        dal: testo("dal"),
+        al: testo("al"),
+        conservazione: testo("conservazione"),
+        allarme: testo("allarme"),
+        autoSomministrazione: scelta("auto") === "si",
+        capo: testo("capo"),
+        sostituto: testo("sostituto")
+      }
+    };
+  }).filter(({ farmaco: f }) =>
+    f.nome || f.dose || f.via || f.orari.length || f.dal || f.al || f.conservazione || f.allarme || f.capo || f.sostituto);
+}
+
 // Mostra o nasconde i dettagli in base alle scelte (Sì / Autorizzati).
 function aggiornaDettagli() {
   const v = nome => modulo.elements[nome].value;
@@ -481,7 +654,9 @@ function aggiornaDettagli() {
   document.getElementById("dettagli-intolleranze").hidden = v("intolleranze-stato") !== "si";
   document.getElementById("dettagli-patologie").hidden = v("patologie-stato") !== "si";
   document.getElementById("dettagli-dabanco").hidden = v("dabanco-stato") !== "autorizzati";
+  document.getElementById("dettagli-farmaci").hidden = v("farmaci-stato") !== "si";
   // Con "Sì" o "Autorizzati" c'è sempre almeno una voce da compilare.
+  if (v("farmaci-stato") === "si" && !contenitoreFarmaci.children.length) aggiungiFarmaco();
   if (v("allergie-stato") === "si" && !CAMPI_RIPETIBILI.allergie.contenitore.children.length) aggiungiVoce("allergie");
   if (v("dabanco-stato") === "autorizzati" && !CAMPI_RIPETIBILI.dabanco.contenitore.children.length) aggiungiVoce("dabanco");
 }
@@ -503,6 +678,7 @@ function riempiModulo(b) {
   titoloModulo.textContent = b ? "Modifica" : "Aggiungi bambino";
   tastoElimina.hidden = !b;
   for (const def of Object.values(CAMPI_RIPETIBILI)) def.contenitore.replaceChildren();
+  contenitoreFarmaci.replaceChildren();
 
   const dati = b || { gruppo: gruppoAttivo };
   modulo.elements.nome.value = dati.nome || "";
@@ -522,6 +698,8 @@ function riempiModulo(b) {
   modulo.elements["patologie-testo"].value = (dati.patologie && dati.patologie.testo) || "";
   ((dati.allergie && dati.allergie.elenco) || []).forEach(x => aggiungiVoce("allergie", x));
   ((dati.daBanco && dati.daBanco.elenco) || []).forEach(x => aggiungiVoce("dabanco", x));
+  modulo.elements["farmaci-stato"].value = stato(dati.farmaci, STATI);
+  ((dati.farmaci && dati.farmaci.stato === "si" && dati.farmaci.elenco) || []).forEach(x => aggiungiFarmaco(x));
 
   fotoModulo = fotoValida(dati.foto) ? dati.foto : null;
   mostraFotoModulo();
@@ -585,12 +763,30 @@ function leggiModulo() {
     return { errore: "Ogni farmaco da banco deve avere il nome (campo «Quale farmaco»)." };
   }
 
+  const farmaciStato = e["farmaci-stato"].value;
+  const farmaci = leggiFarmaci();
+  if (farmaciStato === "si") {
+    if (!farmaci.length) {
+      return { errore: "Scrivi almeno un farmaco, oppure scegli «Nessuno» o «Non compilato»." };
+    }
+    const senzaNome = farmaci.find(x => !x.farmaco.nome);
+    if (senzaNome) {
+      return { errore: "Ogni farmaco deve avere il nome.", campo: senzaNome.voce.querySelector('[data-campo="nome"]') };
+    }
+    const dateAlContrario = farmaci.find(x => x.farmaco.dal && x.farmaco.al && x.farmaco.al < x.farmaco.dal);
+    if (dateAlContrario) {
+      return { errore: `${dateAlContrario.farmaco.nome}: la data «Al» viene prima di «Dal».`,
+               campo: dateAlContrario.voce.querySelector('[data-campo="al"]') };
+    }
+  }
+
   return {
     bambino: {
       gruppo, anno, nome, cognome, mamma, papa,
       foto: fotoModulo || undefined,
       allergie: allergieStato === "si" ? { stato: "si", elenco: allergie } : { stato: allergieStato },
       intolleranze, patologie,
+      farmaci: farmaciStato === "si" ? { stato: "si", elenco: farmaci.map(x => x.farmaco) } : { stato: farmaciStato },
       daBanco: daBancoStato === "autorizzati" ? { stato: "autorizzati", elenco: daBanco } : { stato: daBancoStato }
     }
   };
@@ -614,7 +810,7 @@ modulo.addEventListener("change", evento => {
 modulo.addEventListener("click", evento => {
   const tasto = evento.target.closest("[data-aggiungi]");
   if (!tasto) return;
-  const voce = aggiungiVoce(tasto.dataset.aggiungi);
+  const voce = tasto.dataset.aggiungi === "farmaci" ? aggiungiFarmaco() : aggiungiVoce(tasto.dataset.aggiungi);
   voce.querySelector("input, textarea").focus();
 });
 
@@ -627,9 +823,8 @@ modulo.addEventListener("submit", async evento => {
   const nuovo = moduloPer === "nuovo";
   const vecchio = nuovo ? null : trovaBambino(moduloPer);
   const bambino = nuovo
-    ? { scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1,
-        farmaci: { stato: "non_compilato" }, ...letto.bambino }
-    : { ...vecchio, ...letto.bambino, scheda: vecchio.scheda, farmaci: vecchio.farmaci };
+    ? { scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1, ...letto.bambino }
+    : { ...vecchio, ...letto.bambino, scheda: vecchio.scheda };
   if (!bambino.foto) delete bambino.foto;
 
   const prima = bambini;

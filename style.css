@@ -479,7 +479,7 @@ body[data-gruppo="branco"] .vista-pin { box-shadow: inset 0 -10px 0 var(--g-acce
   display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
   margin: 0 0 18px; padding: 0; border: none;
 }
-.scelte-tre { grid-template-columns: 1fr 1fr 1fr; }
+.scelte-tre { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .scelte legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .scelta {
   display: flex; align-items: center; justify-content: center;
@@ -669,3 +669,64 @@ body[data-gruppo="cerchio"] .tasto-aggiungi-voce { color: var(--g-scuro); border
   border: 2px solid var(--pericolo); border-radius: 10px;
   font-size: 17px; font-weight: 600;
 }
+
+/* ================= Tappa 5: farmaci ================= */
+
+/* Scelta neutra (No, Auto-somministrazione) */
+.scelta.neutra:has(input:checked) { background: var(--testo); border-color: var(--testo); color: #fff; }
+
+.voce-farmaco { padding-bottom: 4px; }
+.voce-farmaco .scelte-stato { margin-bottom: 16px; }
+
+.campo input[type="time"], .campo input[type="date"] {
+  -webkit-appearance: none; appearance: none;
+  text-align: left;
+}
+.riga-orario { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.riga-orario input { flex: 1 1 auto; }
+.tasto-aggiungi-orario {
+  min-height: 48px; padding: 0 14px;
+  border: 2px dashed var(--linea); border-radius: 12px;
+  background: none; color: var(--testo);
+  font-size: 18px; font-weight: 700;
+  cursor: pointer;
+}
+.periodo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.periodo .campo { margin-bottom: 4px; }
+.nota-periodo { margin-bottom: 16px; }
+.campo .nota-piccola { margin-top: 6px; font-weight: 400; }
+
+/* Scheda */
+.etichetta-salvavita {
+  display: inline-block; vertical-align: middle;
+  margin-left: 10px;
+  padding: 3px 10px; border-radius: 8px;
+  background: var(--pericolo); color: #fff;
+  font-family: inherit; font-size: 16px; font-weight: 700;
+}
+.avviso-scaduto {
+  margin: 8px 0 10px; padding: 12px 14px;
+  background: #fff3e0; color: #7a3d00;
+  border: 3px solid #e08a1e; border-radius: 12px;
+  font-size: 19px;
+}
+.avviso-scaduto strong { display: block; font-family: var(--font-titoli); font-size: 22px; }
+.tasto-cancella-farmaco {
+  display: block; width: 100%;
+  min-height: 50px; margin-top: 10px;
+  border: 2px solid #7a3d00; border-radius: 12px;
+  background: var(--carta); color: #7a3d00;
+  font-size: 18px; font-weight: 700;
+  cursor: pointer;
+}
+.farmaco-scaduto > .voce, .farmaco-scaduto > .nome-farmaco { opacity: .6; }
+.nota-inizio { font-weight: 700; color: #1a5d94; }
+
+/* Elenco: segno "Farmaco scaduto" */
+.segno-scaduto {
+  background: #e08a1e; color: #fff;
+  font-size: 16px; font-weight: 700;
+  padding: 3px 9px; border-radius: 8px;
+}
+.voce-farmaco .scelte-tre { grid-template-columns: 1fr; gap: 8px; }
+.voce-farmaco .scelte-tre .scelta { min-height: 50px; }

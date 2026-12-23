@@ -234,10 +234,26 @@
         </label>
       </section>
 
-      <!-- Farmaci (prescritti): Tappa 5 -->
+      <!-- Farmaci prescritti -->
       <section class="sezione-modulo">
         <h2>Farmaci</h2>
-        <p class="nota">I farmaci si compilano nella prossima tappa.</p>
+        <fieldset class="scelte scelte-tre scelte-stato">
+          <legend class="nascosto">Farmaci</legend>
+          <label class="scelta stato-si"><input type="radio" name="farmaci-stato" value="si"> Sì</label>
+          <label class="scelta stato-nessuna"><input type="radio" name="farmaci-stato" value="nessuna"> Nessuno</label>
+          <label class="scelta stato-manca"><input type="radio" name="farmaci-stato" value="non_compilato"> Non compilato</label>
+        </fieldset>
+        <div id="dettagli-farmaci" class="dettagli-stato" hidden>
+          <div id="elenco-farmaci"></div>
+          <button type="button" class="tasto-aggiungi-voce" data-aggiungi="farmaci">+ Aggiungi farmaco</button>
+        </div>
+        <datalist id="vie-farmaco">
+          <option value="Bocca"></option>
+          <option value="Inalatore"></option>
+          <option value="Iniezione"></option>
+          <option value="Pelle"></option>
+          <option value="Gocce"></option>
+        </datalist>
       </section>
 
       <!-- Farmaci da banco -->
