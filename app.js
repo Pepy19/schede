@@ -915,6 +915,9 @@ const bannerCarica = document.getElementById("banner-carica");
 let codaModuli = [];
 let moduloInControllo = null; // indice in codaModuli del modulo aperto adesso
 let prossimoDopoRitorno = false;
+// Schede create in questo caricamento: nome dal modulo -> numero di scheda.
+// Solo queste si possono usare al posto di "Scheda nuova" (es. il C2 dopo il C1 dello stesso bambino).
+const schedeCreateOra = new Map();
 
 const chiaveNome = t => semplifica(t).replace(/[^\p{L}\s]/gu, " ").split(/\s+/).filter(Boolean).sort().join(" ");
 function trovaPerNome(testo) {
@@ -948,6 +951,7 @@ vistaCarica.file.addEventListener("change", async () => {
       : { nomeFile: f.name, dati, scelta: "", stato: "da-fare" });
   }
   // Stesso bambino vicino, prima il C1 e poi il C2; i file non letti in fondo.
+  schedeCreateOra.clear();
   codaModuli = letti.sort((a, b) =>
     (a.errore ? 1 : 0) - (b.errore ? 1 : 0) ||
     (a.errore ? 0 : chiaveNome(a.dati.bambino).localeCompare(chiaveNome(b.dati.bambino), "it")) ||
@@ -1064,8 +1068,8 @@ function apriControllo(i) {
   const m = codaModuli[i];
   // Se nel frattempo la scheda nuova è stata creata (es. dal C1), il C2 va sulla stessa scheda.
   if (typeof m.scelta === "string" && m.scelta.startsWith("nuovo")) {
-    const trovati = trovaPerNome(m.dati.bambino);
-    if (trovati.length === 1) m.scelta = trovati[0].scheda;
+    const creata = schedeCreateOra.get(chiaveNome(m.dati.bambino));
+    if (creata && trovaBambino(creata)) m.scelta = creata;
   }
   const vecchio = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
   if (typeof m.scelta === "number" && !vecchio) {
@@ -1655,6 +1659,7 @@ modulo.addEventListener("submit", async evento => {
   if (daCancellare.length) avvisaCalendario(bambino.nome, daCancellare);
   if (moduloInControllo !== null && codaModuli[moduloInControllo]) {
     const m = codaModuli[moduloInControllo];
+    if (nuovo) schedeCreateOra.set(chiaveNome(m.dati.bambino), bambino.scheda);
     m.stato = "salvato";
     m.scelta = bambino.scheda;
     codaModuli.forEach(collegaModulo); // il C2 dello stesso bambino trova la scheda appena creata

@@ -124,13 +124,29 @@ const ModuliPdf = (() => {
     }
   }
 
-  async function decomprimi(bytes, dizionario) {
+  // Al massimo 40 MB di dati decompressi per file: un PDF rotto o fatto apposta non blocca il telefono.
+  const LIMITE_DECOMPRESSI = 40 * 1024 * 1024;
+
+  async function decomprimi(bytes, dizionario, budget) {
     const filtri = [].concat(dizionario.Filter || []).map(f => f && f.n);
+    if (filtri.length > 1) throw new Error("troppi filtri");
     let dati = bytes;
     for (const f of filtri) {
       if (f !== "FlateDecode" && f !== "Fl") throw new Error("compressione non gestita");
-      const flusso = new Blob([dati]).stream().pipeThrough(new DecompressionStream("deflate"));
-      dati = new Uint8Array(await new Response(flusso).arrayBuffer());
+      const lettore = new Blob([dati]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+      const pezzi = [];
+      let totale = 0;
+      for (;;) {
+        const { done, value } = await lettore.read();
+        if (done) break;
+        totale += value.length;
+        budget.usati += value.length;
+        if (budget.usati > LIMITE_DECOMPRESSI) { await lettore.cancel(); throw new ErrorePdf("troppo-grande"); }
+        pezzi.push(value);
+      }
+      dati = new Uint8Array(totale);
+      let posizione = 0;
+      for (const p of pezzi) { dati.set(p, posizione); posizione += p.length; }
     }
     const parametri = [].concat(dizionario.DecodeParms || [])[0];
     if (parametri && parametri.Predictor > 1) throw new Error("predittore non gestito");
@@ -144,6 +160,7 @@ const ModuliPdf = (() => {
     if (!s.startsWith("%PDF") && !s.slice(0, 1024).includes("%PDF")) throw new ErrorePdf("non-pdf");
     if (/\/Encrypt[\x00\t\n\f\r /<]/.test(s)) throw new ErrorePdf("protetto");
     const oggetti = new Map();
+    const budget = { usati: 0 };
     const cerca = /(\d+)[\x00\t\n\f\r ]+(\d+)[\x00\t\n\f\r ]+obj(?=[\x00\t\n\f\r <[(/%]|$)/g;
     let m;
     while ((m = cerca.exec(s))) {
@@ -177,7 +194,7 @@ const ModuliPdf = (() => {
       // Oggetti compressi dentro un "flusso di oggetti".
       if (flusso && v && v.Type && v.Type.n === "ObjStm" && Number.isInteger(v.N) && v.N > 0 && v.N < 100000) {
         try {
-          const testo = binario(await decomprimi(flusso, v));
+          const testo = binario(await decomprimi(flusso, v, budget));
           const indice = new Lettore(testo);
           const coppie = [];
           for (let k = 0; k < v.N; k++) coppie.push([indice.valore(), indice.valore()]);
@@ -185,7 +202,10 @@ const ModuliPdf = (() => {
             if (!Number.isInteger(n) || !Number.isInteger(posizione)) continue;
             try { oggetti.set(n, { v: new Lettore(testo, v.First + posizione).valore(), flusso: null }); } catch (e) { /* salta */ }
           }
-        } catch (e) { /* flusso illeggibile: si va avanti */ }
+        } catch (e) {
+          if (e instanceof ErrorePdf) throw e;
+          /* flusso illeggibile: si va avanti */
+        }
       }
     }
     return oggetti;
@@ -227,12 +247,12 @@ const ModuliPdf = (() => {
       while (x && typeof x === "object" && x.r !== undefined && giri++ < 20) x = (oggetti.get(x.r) || {}).v;
       return x;
     };
-    const valore = (v, tipo) => {
+    const valore = (v, profondita = 0) => {
       v = risolvi(v);
       if (v === undefined || v === null) return "";
-      if (v.s !== undefined) return testoPdf(v);
-      if (v.n !== undefined) return v.n;
-      if (Array.isArray(v)) return v.map(x => valore(x, tipo)).join(", ");
+      if (v.s !== undefined) return testoPdf(v).slice(0, 5000);
+      if (v.n !== undefined) return v.n.slice(0, 200);
+      if (Array.isArray(v) && profondita < 2) return v.slice(0, 50).map(x => valore(x, profondita + 1)).join(", ").slice(0, 5000);
       return "";
     };
     const campi = new Map();
@@ -255,7 +275,8 @@ const ModuliPdf = (() => {
         return;
       }
       if (!nome) return;
-      let testo = valore(v, tipo);
+      if (campi.size > 2000) return;
+      let testo = valore(v);
       if (!testo && tipo === "Btn") {
         // Casella senza valore nel campo: guardo lo stato disegnato ("AS").
         const widget = (Array.isArray(figli) ? figli.map(k => risolvi(k)) : [d]).find(w => w && w.AS && w.AS.n && w.AS.n !== "Off");
@@ -482,14 +503,16 @@ const ModuliPdf = (() => {
     }
     if (autoBarrata) {
       const nomeAuto = chiave(autoFarmaco);
-      const quali = nomeAuto ? elenco.filter(f => chiave(f.nome).includes(nomeAuto) || nomeAuto.includes(chiave(f.nome))) : [];
-      (quali.length ? quali : elenco).forEach(f => { f.autoSomministrazione = true; });
-      if (!quali.length && elenco.length) avvisi.push("Auto-somministrazione: non ho capito per quale farmaco, l'ho segnata per tutti. Controlla.");
+      const simili = (a, b) => a.length >= 3 && b.length >= 3 && (a === b || a.includes(b) || b.includes(a));
+      const quali = nomeAuto ? elenco.filter(f => simili(chiave(f.nome), nomeAuto)) : [];
+      if (quali.length === 1) quali[0].autoSomministrazione = true;
+      else if (elenco.length) avvisi.push(`Auto-somministrazione richiesta${autoFarmaco ? ` per "${autoFarmaco}"` : ""}, ma non ho capito per quale farmaco: non l'ho segnata. Impostala tu.`);
     }
 
     if (elenco.length || chiedono) {
       if (nonDeve) avvisi.push("Farmaci: il genitore ha barrato sia \"non deve assumere farmaci\" sia la richiesta di farmaci. Controlla.");
       if (!elenco.length) avvisi.push("Farmaci: è barrata la richiesta, ma non c'è scritto nessun farmaco.");
+      if (!chiedono) avvisi.push("Farmaci: c'è scritto un farmaco ma non è barrata la richiesta di somministrarlo. Controlla.");
       risultato.farmaci = { stato: "si", elenco };
       if (elenco.some(f => f.suggeriti.length)) avvisi.push("Orari, via e conservazione li ho presi dal testo della posologia: controllali (sono evidenziati).");
       avvisi.push("Documentazione medica: è segnata \"Mancante\". Scegli \"Completa\" solo se hai ricevuto i certificati.");
@@ -512,12 +535,17 @@ const ModuliPdf = (() => {
     const autorizza = casellaInizio("i sottoscritti autorizzano la somministrazione");
     const nonAutorizza = casellaInizio("i sottoscritti non autorizzano");
     const scrittoBanco = Object.values(banco).some(Boolean);
-    if (autorizza || scrittoBanco) {
-      if (nonAutorizza) avvisi.push("Farmaci da banco: barrate sia \"autorizzano\" sia \"non autorizzano\". Controlla.");
-      risultato.daBanco = { stato: "autorizzati", elenco: scrittoBanco ? [banco] : [] };
+    const elencoBanco = scrittoBanco ? [banco] : [];
+    if (nonAutorizza) {
+      // Il rifiuto vince sempre.
+      risultato.daBanco = { stato: "non_autorizzati", elenco: elencoBanco };
+      if (autorizza || scrittoBanco) avvisi.push("Farmaci da banco: barrato \"non autorizzano\", ma c'è anche altro nella sezione. Ho segnato NON autorizzati: controlla con i genitori.");
+    } else if (autorizza) {
+      risultato.daBanco = { stato: "autorizzati", elenco: elencoBanco };
       if (casella("si")) avvisi.push("Farmaci da banco: il genitore allega documentazione medica.");
     } else {
-      risultato.daBanco = { stato: nonAutorizza ? "non_autorizzati" : "non_compilato" };
+      risultato.daBanco = { stato: "non_compilato", elenco: elencoBanco };
+      if (scrittoBanco) avvisi.push("Farmaci da banco: c'è scritto un farmaco ma non è barrato \"autorizzano\". Ho lasciato \"Non compilato\": scegli \"Autorizzati\" solo se sei sicuro.");
     }
     return risultato;
   }
@@ -533,6 +561,7 @@ const ModuliPdf = (() => {
         protetto: "Il PDF è protetto da password: non si può leggere.",
         "senza-campi": "Il PDF non ha campi compilati: forse è una scansione o una foto. Inseriscilo a mano.",
         "non-agesci": "Non sembra un modulo C1 o C2 AGESCI.",
+        "troppo-grande": "Il PDF contiene troppi dati compressi: non lo leggo.",
         vuoto: "Il modulo è vuoto."
       };
       return { errore: MESSAGGI[e && e.codice] || "Non riesco a leggere questo PDF." };
