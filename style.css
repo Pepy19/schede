@@ -1,0 +1,347 @@
+/* Schede Mediche – grafica.
+   Solo caratteri già presenti nel telefono, niente da internet.
+   La testata è la "divisa" del gruppo: Branco verde e giallo, Cerchio rosso a 7 punti. */
+
+:root {
+  /* Caratteri: arrotondato di iPhone per titoli e nomi, normale per il resto */
+  --font-titoli: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-testo: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+
+  --testo: #1c1f1d;
+  --grigio: #5f6661;
+  --sfondo: #eef1ef;
+  --carta: #ffffff;
+  --linea: #d8ddd9;
+
+  /* Colori degli anni */
+  --anno1: #2f8fd8;  --anno1-chiaro: #e3f1fc;  --anno1-testo: #fff;   /* Primo: azzurro */
+  --anno2: #f2b705;  --anno2-chiaro: #fff6d6;  --anno2-testo: #3a2c00; /* Secondo: giallo */
+  --anno3: #3fa34d;  --anno3-chiaro: #e4f4e6;  --anno3-testo: #fff;   /* Terzo: verde */
+
+  /* Avvisi */
+  --chiama: #1e8e3e;
+  --pericolo: #b3001b;
+  --pericolo-chiaro: #fff0f1;
+  --manca: #8a5a00;
+  --manca-chiaro: #fff3d1;
+}
+
+/* Colori del gruppo */
+body[data-gruppo="branco"] {
+  --g: #1e5631;          /* verde bosco */
+  --g-scuro: #133a20;
+  --g-accento: #f5c518;  /* giallo */
+  --g-iniziali: #f5c518;
+}
+body[data-gruppo="cerchio"] {
+  --g: #d62828;          /* rosso coccinella */
+  --g-scuro: #9e1717;
+  --g-accento: #111;     /* punti neri */
+  --g-iniziali: #111;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font-testo);
+  font-size: 20px;
+  line-height: 1.45;
+  color: var(--testo);
+  background: var(--sfondo);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--anno1); outline-offset: 2px; }
+
+.nascosto {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ================= Testata (la "divisa") ================= */
+.testata {
+  position: sticky; top: 0; z-index: 10;
+  padding: calc(env(safe-area-inset-top) + 12px) 16px 14px;
+  background-color: var(--g);
+  color: #fff;
+}
+/* Branco: fascia gialla come il fazzolettone */
+body[data-gruppo="branco"] .testata {
+  box-shadow: inset 0 -7px 0 var(--g-accento);
+  padding-bottom: 21px;
+}
+/* Riga del titolo: a destra i 7 punti neri della coccinella (solo nel Cerchio) */
+.riga-titolo {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+.testata-scheda .riga-titolo { margin-bottom: 0; }
+.puntini { width: 150px; height: 38px; flex: none; display: none; }
+body[data-gruppo="cerchio"] .puntini { display: block; }
+
+.testata h1 {
+  margin: 0;
+  font-family: var(--font-titoli);
+  font-size: 20px; font-weight: 600;
+}
+
+/* Scelta Branco / Cerchio */
+.scelta-gruppo {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  padding: 5px;
+  background: rgba(0, 0, 0, .25);
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+.scelta-gruppo button {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 54px;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+  color: #fff;
+  background: transparent;
+  border: none; border-radius: 12px;
+  cursor: pointer;
+}
+.scelta-gruppo button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--g);
+}
+.scelta-gruppo .icona { width: 28px; height: 28px; flex: none; }
+
+.cerca input {
+  width: 100%;
+  min-height: 54px;
+  font-size: 20px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--testo);
+}
+
+/* Testata della scheda: solo il tasto per tornare */
+.testata-scheda { padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 8px; }
+body[data-gruppo="branco"] .testata-scheda { padding-bottom: 15px; }
+.indietro {
+  min-height: 48px;
+  padding: 0 14px 0 4px;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+  color: #fff;
+  background: none; border: none;
+  cursor: pointer;
+}
+
+/* ================= Elenco per anno ================= */
+#elenco { padding: 16px 12px 48px; }
+
+.sezione {
+  background: var(--carta);
+  border-radius: 6px 16px 16px 6px;
+  border-left: 10px solid var(--colore-anno);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.sezione.anno-1 { --colore-anno: var(--anno1); --chiaro-anno: var(--anno1-chiaro); --testo-anno: var(--anno1-testo); }
+.sezione.anno-2 { --colore-anno: var(--anno2); --chiaro-anno: var(--anno2-chiaro); --testo-anno: var(--anno2-testo); }
+.sezione.anno-3 { --colore-anno: var(--anno3); --chiaro-anno: var(--anno3-chiaro); --testo-anno: var(--anno3-testo); }
+.sezione.risultati { border-left-color: var(--g); }
+
+.sezione > summary {
+  list-style: none;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px 10px 14px;
+  background: var(--chiaro-anno);
+  font-family: var(--font-titoli);
+  font-size: 23px; font-weight: 700;
+  cursor: pointer;
+}
+.sezione > summary::-webkit-details-marker { display: none; }
+.sezione > summary .titolo { flex: 1; }
+.sezione > summary::after {
+  content: "";
+  width: 12px; height: 12px;
+  border-right: 3px solid var(--grigio); border-bottom: 3px solid var(--grigio);
+  transform: rotate(45deg) translate(-3px, -3px);
+  transition: transform .15s;
+}
+.sezione:not([open]) > summary::after { transform: rotate(-45deg); }
+
+.conteggio {
+  min-width: 42px; height: 42px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 10px;
+  border-radius: 21px;
+  background: var(--colore-anno);
+  color: var(--testo-anno);
+  font-size: 21px;
+}
+
+.lista { list-style: none; margin: 0; padding: 0; }
+.lista li + li { border-top: 1px solid var(--linea); }
+
+.riga {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  width: 100%; min-height: 60px;
+  padding: 12px 16px;
+  text-align: left;
+  background: none; border: none;
+  cursor: pointer;
+}
+.riga:active { background: var(--sfondo); }
+.riga .nome { flex: 1 1 auto; font-size: 21px; }
+.riga .cognome { font-weight: 700; }
+.riga .dettagli { flex-basis: 100%; display: flex; gap: 6px; }
+
+.vuoto { margin: 0; padding: 16px; color: var(--grigio); }
+.avviso-vuoto {
+  margin: 0 0 16px; padding: 16px;
+  background: var(--carta); border-radius: 14px;
+  font-size: 20px; color: var(--grigio);
+}
+.risultati .vuoto { padding-bottom: 6px; font-size: 18px; }
+
+/* Segno allergie accanto al nome */
+.segno-allergie {
+  background: var(--pericolo); color: #fff;
+  font-size: 16px; font-weight: 700;
+  padding: 3px 9px; border-radius: 8px;
+}
+
+/* Etichette piccole: anno e gruppo */
+.etichetta-anno, .etichetta-gruppo {
+  display: inline-block;
+  font-size: 16px; font-weight: 600;
+  padding: 2px 10px; border-radius: 20px;
+}
+.etichetta-anno.anno-1 { background: var(--anno1); color: var(--anno1-testo); }
+.etichetta-anno.anno-2 { background: var(--anno2); color: var(--anno2-testo); }
+.etichetta-anno.anno-3 { background: var(--anno3); color: var(--anno3-testo); }
+.etichetta-gruppo.branco  { background: #1e5631; color: #f5c518; }
+.etichetta-gruppo.cerchio { background: #d62828; color: #fff; }
+
+/* ================= Scheda del bambino ================= */
+#scheda { padding: 18px 14px 64px; }
+
+.nome-grande {
+  margin: 0 0 16px;
+  font-family: var(--font-titoli);
+  font-size: 34px; line-height: 1.1; font-weight: 800;
+}
+
+/* Foto a sinistra, tasti Mamma/Papà a destra */
+.contatti {
+  display: grid;
+  grid-template-columns: 136px 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.tasti-tel { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; }
+.tasto-tel {
+  display: flex; flex-direction: column; justify-content: center;
+  min-height: 62px;
+  padding: 6px 16px;
+  border-radius: 14px;
+  background: var(--chiama); color: #fff;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700; line-height: 1.15;
+  text-decoration: none;
+}
+.chi-chiamo { display: flex; align-items: center; gap: 8px; }
+.icona-tel { width: 22px; height: 22px; flex: none; }
+.tasto-tel small { font-family: var(--font-testo); font-size: 15px; font-weight: 400; opacity: .9; }
+.tasto-tel.spento { background: #d5d9d6; color: #6b716d; }
+
+.foto {
+  width: 136px; height: 136px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 18px;
+  background: var(--g);
+  color: var(--g-iniziali);
+  font-family: var(--font-titoli);
+  font-size: 52px; font-weight: 800;
+}
+body[data-gruppo="branco"] .foto { box-shadow: inset 0 -8px 0 var(--g-accento); }
+
+/* Blocchi della scheda */
+.blocco {
+  background: var(--carta);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.blocco h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-titoli);
+  font-size: 22px; font-weight: 700;
+}
+.blocco h3 { margin: 14px 0 4px; font-family: var(--font-titoli); font-size: 21px; }
+.blocco p { margin: 4px 0; }
+
+/* Allergie: sempre la cosa più evidente, anche sul rosso del Cerchio */
+.blocco.allergie-si {
+  padding: 0;
+  border: 4px solid var(--pericolo);
+  background: var(--pericolo-chiaro);
+  overflow: hidden;
+}
+.blocco.allergie-si h2 {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--pericolo);
+  color: #fff;
+  font-size: 26px;
+}
+.allergia { padding: 12px 14px; }
+.allergia + .allergia { border-top: 2px dashed #e7a3ab; }
+.allergia .cosa {
+  font-family: var(--font-titoli);
+  font-size: 25px; font-weight: 800;
+  color: var(--pericolo);
+}
+
+.stato { font-weight: 700; }
+.stato.nessuna { color: var(--chiama); }
+.stato.non-compilato {
+  display: inline-block;
+  background: var(--manca-chiaro); color: var(--manca);
+  border: 2px dashed #e0b44c;
+  padding: 2px 10px; border-radius: 8px;
+}
+
+.voce { margin: 6px 0; }
+.voce .etichetta { display: block; color: var(--grigio); font-size: 17px; }
+
+/* Farmaci */
+.farmaco { border-top: 2px solid var(--linea); padding-top: 12px; margin-top: 12px; }
+.farmaco:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+.farmaco .nome-farmaco {
+  margin: 0 0 6px;
+  font-family: var(--font-titoli);
+  font-size: 24px; font-weight: 800;
+}
+
+.avviso-rosso {
+  background: var(--pericolo); color: #fff;
+  border-radius: 10px;
+  padding: 10px 12px; margin: 6px 0 12px;
+  font-weight: 600;
+}
+.avviso-rosso strong { display: block; font-family: var(--font-titoli); font-size: 23px; }
+
+.si-no {
+  display: inline-block; font-weight: 700;
+  padding: 1px 12px; border-radius: 8px;
+  background: var(--sfondo);
+}
+.si-no.salvavita-si { background: var(--pericolo); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

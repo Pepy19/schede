@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Icona dell'app: croce bianca su verde bosco, fascia gialla in basso -->
+  <rect width="512" height="512" fill="#1e5631"/>
+  <rect y="440" width="512" height="72" fill="#f5c518"/>
+  <rect x="196" y="80" width="120" height="320" rx="22" fill="#fff"/>
+  <rect x="96" y="180" width="320" height="120" rx="22" fill="#fff"/>
+</svg>
