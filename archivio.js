@@ -76,15 +76,20 @@ const Archivio = (() => {
     return Boolean(await leggi("dati"));
   }
 
+  // Chiave AES-GCM ricavata da un PIN o da una password (PBKDF2).
+  async function ricavaChiave(segreto, sale, iterazioni, hash, uso) {
+    const base = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(segreto), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: sale, iterations: iterazioni, hash },
+      base, { name: "AES-GCM", length: 256 }, false, [uso]);
+  }
+
   // Apre i vecchi dati cifrati con il PIN. Restituisce i dati, oppure null se il PIN è sbagliato.
   async function recuperaConPin(pin) {
     const pacchetto = await leggi("dati");
     if (!pacchetto) return null;
-    const base = await crypto.subtle.importKey(
-      "raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
-    const chiave = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: pacchetto.sale, iterations: pacchetto.iterazioni, hash: pacchetto.hash },
-      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const chiave = await ricavaChiave(pin, pacchetto.sale, pacchetto.iterazioni, pacchetto.hash, "decrypt");
     try {
       const chiaro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: pacchetto.iv }, chiave, pacchetto.dati);
       return JSON.parse(new TextDecoder().decode(chiaro));
@@ -102,5 +107,62 @@ const Archivio = (() => {
     });
   }
 
-  return { carica, salva, persisti, cancellaTutto, vecchiDatiCifrati, recuperaConPin, completaPassaggio };
+  // ---------- Backup cifrato con una password (scelta al momento del backup) ----------
+  // La password serve SOLO per il file di backup: l'app si apre sempre senza password.
+
+  const ITERAZIONI_BACKUP = 210000;
+  const inBase64 = byte => btoa(Array.from(new Uint8Array(byte), b => String.fromCharCode(b)).join(""));
+  const daBase64 = testo => Uint8Array.from(atob(testo), c => c.charCodeAt(0));
+
+  // Restituisce il testo del file di backup (niente in chiaro, solo dati cifrati).
+  async function creaBackup(dati, password) {
+    const sale = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const chiave = await ricavaChiave(password, sale, ITERAZIONI_BACKUP, "SHA-512", "encrypt");
+    const contenuto = new TextEncoder().encode(JSON.stringify({ creato: new Date().toISOString(), bambini: dati.bambini }));
+    const cifrato = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, chiave, contenuto);
+    return JSON.stringify({
+      app: "schede-mediche", formato: 1,
+      iterazioni: ITERAZIONI_BACKUP, hash: "SHA-512",
+      sale: inBase64(sale), iv: inBase64(iv), dati: inBase64(cifrato)
+    });
+  }
+
+  // Apre un file di backup. Restituisce { creato, bambini },
+  // oppure { errore: "file" } (non è un backup dell'app) o { errore: "password" }.
+  async function apriBackup(testo, password) {
+    let pacchetto;
+    try {
+      pacchetto = JSON.parse(testo);
+    } catch (e) {
+      return { errore: "file" };
+    }
+    if (!pacchetto || pacchetto.app !== "schede-mediche" || pacchetto.formato !== 1 ||
+        !Number.isInteger(pacchetto.iterazioni) || pacchetto.iterazioni < 100000 || pacchetto.iterazioni > 2000000 ||
+        !["SHA-256", "SHA-512"].includes(pacchetto.hash)) {
+      return { errore: "file" };
+    }
+    let sale, iv, cifrato;
+    try {
+      sale = daBase64(pacchetto.sale); iv = daBase64(pacchetto.iv); cifrato = daBase64(pacchetto.dati);
+    } catch (e) {
+      return { errore: "file" };
+    }
+    const chiave = await ricavaChiave(password, sale, pacchetto.iterazioni, pacchetto.hash, "decrypt");
+    let chiaro;
+    try {
+      chiaro = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, chiave, cifrato);
+    } catch (e) {
+      return { errore: "password" };
+    }
+    try {
+      const dati = JSON.parse(new TextDecoder().decode(chiaro));
+      if (!dati || !Array.isArray(dati.bambini)) return { errore: "file" };
+      return { creato: dati.creato || "", bambini: dati.bambini };
+    } catch (e) {
+      return { errore: "file" };
+    }
+  }
+
+  return { carica, salva, persisti, cancellaTutto, vecchiDatiCifrati, recuperaConPin, completaPassaggio, creaBackup, apriBackup };
 })();

@@ -281,6 +281,59 @@
     </form>
   </main>
 
+  <!-- ================= Backup e dati ================= -->
+  <main id="vista-dati" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-indietro>‹ Elenco</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <div class="pagina">
+      <h1 class="nome-grande">Backup e dati</h1>
+
+      <section class="sezione-modulo">
+        <h2>Crea backup</h2>
+        <p class="nota-dati">Una copia di tutte le schede, protetta da una password che scegli adesso.
+          La password serve solo per il backup: l'app continua ad aprirsi senza.</p>
+        <form id="modulo-backup" novalidate>
+          <label class="campo">
+            <span>Password (almeno 8 caratteri)</span>
+            <input name="password" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+          </label>
+          <label class="campo">
+            <span>Ripeti la password</span>
+            <input name="ripeti" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+          </label>
+          <p class="nota-piccola">Se la dimentichi, il backup non si può aprire.</p>
+          <p id="esito-backup" class="esito" role="status"></p>
+          <button type="submit" class="tasto-grande">Crea backup</button>
+          <div id="salva-backup" class="salva-backup" hidden>
+            <button id="tasto-salva-backup" type="button" class="tasto-grande">Salva il file del backup</button>
+            <p class="nota-piccola">Scegli «Salva su File» e poi «Sul mio iPhone». Mai in chat o in cartelle condivise.</p>
+          </div>
+        </form>
+      </section>
+
+      <section class="sezione-modulo">
+        <h2>Ripristina backup</h2>
+        <p class="nota-dati">Sostituisce tutte le schede di adesso con quelle del backup.</p>
+        <form id="modulo-ripristino" novalidate>
+          <label class="campo">
+            <span>File del backup</span>
+            <input name="file" type="file" accept=".json,application/json" class="campo-file">
+          </label>
+          <label class="campo">
+            <span>Password del backup</span>
+            <input name="password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <p id="esito-ripristino" class="esito" role="status"></p>
+          <button type="submit" class="tasto-grande">Ripristina</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
   <script src="archivio.js"></script>
   <script src="app.js"></script>
 </body>

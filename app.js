@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 6: senza PIN, scheda completa, foto, farmaci, promemoria nel Calendario.
+// Schede Mediche – Tappa 7: senza PIN, scheda completa, foto, farmaci, promemoria, backup cifrato.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -33,7 +33,8 @@ const viste = {
   pin: document.getElementById("vista-pin"),
   elenco: document.getElementById("vista-elenco"),
   scheda: document.getElementById("vista-scheda"),
-  modulo: document.getElementById("vista-modulo")
+  modulo: document.getElementById("vista-modulo"),
+  dati: document.getElementById("vista-dati")
 };
 const contenitoreElenco = document.getElementById("elenco");
 const contenitoreScheda = document.getElementById("scheda");
@@ -189,6 +190,8 @@ function mostraElenco() {
 
   contenitoreElenco.append(el("button", { type: "button", class: "tasto-aggiungi", onclick: () => apriPagina("aggiungi") },
     "+ Aggiungi bambino"));
+  contenitoreElenco.append(el("button", { type: "button", class: "tasto-link tasto-dati", onclick: () => apriPagina("dati") },
+    "Backup e dati"));
 }
 
 // ---------- Scheda del bambino ----------
@@ -612,6 +615,10 @@ function aggiornaVista() {
     mostraVista("modulo");
     if (!viste.modulo.dataset.aperto) window.scrollTo(0, 0);
     viste.modulo.dataset.aperto = "1";
+  } else if (hash === "#dati") {
+    if (viste.dati.hidden) { preparaPaginaDati(); window.scrollTo(0, 0); }
+    document.body.dataset.gruppo = gruppoAttivo;
+    mostraVista("dati");
   } else if (hash === "#aggiungi") {
     if (moduloPer !== "nuovo") riempiModulo(null);
     mostraVista("modulo");
@@ -1065,6 +1072,128 @@ tastoElimina.addEventListener("click", async () => {
 document.getElementById("tasto-modifica").addEventListener("click", () => {
   const m = location.hash.match(/^#scheda-(\d+)$/);
   if (m) apriPagina(`modifica-${m[1]}`);
+});
+
+// ---------- Backup e dati ----------
+// Il backup è cifrato con una password scelta adesso; l'app si apre sempre senza password.
+
+const moduloBackup = document.getElementById("modulo-backup");
+const moduloRipristino = document.getElementById("modulo-ripristino");
+const esitoBackup = document.getElementById("esito-backup");
+const esitoRipristino = document.getElementById("esito-ripristino");
+const zonaSalvaBackup = document.getElementById("salva-backup");
+let fileBackupPronto = null; // il file cifrato, in attesa del tocco su "Salva il file del backup"
+
+function scriviEsito(elemento, testo, errore) {
+  elemento.textContent = testo || "";
+  elemento.classList.toggle("errore", Boolean(errore));
+}
+
+function preparaPaginaDati() {
+  moduloBackup.reset();
+  moduloRipristino.reset();
+  scriviEsito(esitoBackup, "");
+  scriviEsito(esitoRipristino, "");
+  fileBackupPronto = null;
+  zonaSalvaBackup.hidden = true;
+}
+
+moduloBackup.addEventListener("input", () => { if (esitoBackup.classList.contains("errore")) scriviEsito(esitoBackup, ""); });
+moduloRipristino.addEventListener("input", () => { if (esitoRipristino.classList.contains("errore")) scriviEsito(esitoRipristino, ""); });
+
+moduloBackup.addEventListener("submit", async evento => {
+  evento.preventDefault();
+  const password = moduloBackup.elements.password.value;
+  const ripeti = moduloBackup.elements.ripeti.value;
+  if (password.length < 8) return scriviEsito(esitoBackup, "La password deve avere almeno 8 caratteri.", true);
+  if (password !== ripeti) return scriviEsito(esitoBackup, "Le due password non sono uguali.", true);
+  if (!bambini.length) return scriviEsito(esitoBackup, "Non ci sono schede da salvare.", true);
+  const tasto = moduloBackup.querySelector("button[type=submit]");
+  tasto.disabled = true;
+  scriviEsito(esitoBackup, "Preparo il backup…");
+  try {
+    const testo = await Archivio.creaBackup({ bambini }, password);
+    fileBackupPronto = new File([testo], `backup-schede-${oggiISO()}.json`, { type: "application/json" });
+    moduloBackup.elements.password.value = "";
+    moduloBackup.elements.ripeti.value = "";
+    scriviEsito(esitoBackup, `Backup pronto (${bambini.length} bambini). Ora salvalo sul telefono.`);
+    zonaSalvaBackup.hidden = false;
+  } catch (e) {
+    scriviEsito(esitoBackup, "Non sono riuscito a creare il backup. Riprova.", true);
+  } finally {
+    tasto.disabled = false;
+  }
+});
+
+// Il file si salva con il foglio di condivisione dell'iPhone ("Salva su File");
+// se non c'è, si scarica.
+document.getElementById("tasto-salva-backup").addEventListener("click", async () => {
+  if (!fileBackupPronto) return;
+  const file = fileBackupPronto;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (e) {
+      if (e && e.name === "AbortError") return scriviEsito(esitoBackup, "Salvataggio annullato: tocca di nuovo «Salva il file del backup».", true);
+      return scriviEsito(esitoBackup, "Non sono riuscito ad aprire la condivisione. Riprova.", true);
+    }
+  } else {
+    const indirizzo = URL.createObjectURL(file);
+    const link = el("a", { href: indirizzo, download: file.name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(indirizzo), 60 * 1000);
+  }
+  fileBackupPronto = null;
+  zonaSalvaBackup.hidden = true;
+  scriviEsito(esitoBackup, "Backup salvato. Ricordati la password: senza, il file non si apre.");
+});
+
+// Controllo leggero di quello che arriva da un backup (deve sembrare una scheda dell'app).
+function schedaValida(b) {
+  return b && typeof b === "object" && Number.isInteger(b.scheda) && b.scheda > 0 &&
+    typeof b.nome === "string" && typeof b.cognome === "string" &&
+    ["branco", "cerchio"].includes(b.gruppo) && [1, 2, 3].includes(b.anno);
+}
+
+moduloRipristino.addEventListener("submit", async evento => {
+  evento.preventDefault();
+  const file = moduloRipristino.elements.file.files && moduloRipristino.elements.file.files[0];
+  const password = moduloRipristino.elements.password.value;
+  if (!file) return scriviEsito(esitoRipristino, "Scegli il file del backup.", true);
+  if (!password) return scriviEsito(esitoRipristino, "Scrivi la password del backup.", true);
+  const tasto = moduloRipristino.querySelector("button[type=submit]");
+  tasto.disabled = true;
+  scriviEsito(esitoRipristino, "Apro il backup…");
+  let risultato;
+  try {
+    risultato = file.size > 50 * 1024 * 1024 ? { errore: "file" } : await Archivio.apriBackup(await file.text(), password);
+  } catch (e) {
+    risultato = { errore: "file" };
+  } finally {
+    tasto.disabled = false;
+  }
+  if (risultato.errore === "password") return scriviEsito(esitoRipristino, "Password sbagliata.", true);
+  if (risultato.errore || !risultato.bambini.every(schedaValida)) {
+    return scriviEsito(esitoRipristino, "Questo file non è un backup di questa app.", true);
+  }
+  scriviEsito(esitoRipristino, "");
+  const quando = /^\d{4}-\d{2}-\d{2}/.test(risultato.creato) ? formattaData(risultato.creato.slice(0, 10)) : "data sconosciuta";
+  if (!confirm(`Backup del ${quando} con ${risultato.bambini.length} bambini.\n\n` +
+      `Sostituisce tutte le schede di adesso (${bambini.length}). Continuare?`)) return;
+  const prima = bambini;
+  bambini = risultato.bambini;
+  try {
+    await salvaDati();
+  } catch (e) {
+    bambini = prima;
+    return scriviEsito(esitoRipristino, "Non sono riuscito a salvare le schede del backup. Riprova.", true);
+  }
+  if (!modoProva) Archivio.persisti();
+  moduloRipristino.reset();
+  alert(`Backup ripristinato: ${bambini.length} bambini.`);
+  vaiAllElenco();
 });
 
 // ---------- Foto: ritagliata quadrata e rimpicciolita, resta solo sul telefono ----------
