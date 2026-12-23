@@ -730,3 +730,25 @@ body[data-gruppo="cerchio"] .tasto-aggiungi-voce { color: var(--g-scuro); border
 }
 .voce-farmaco .scelte-tre { grid-template-columns: 1fr; gap: 8px; }
 .voce-farmaco .scelte-tre .scelta { min-height: 50px; }
+
+/* ================= Tappa 6: promemoria nel Calendario ================= */
+.promemoria { margin: 10px 0 14px; }
+.tasto-calendario {
+  display: block; width: 100%;
+  min-height: 56px;
+  border: none; border-radius: 14px;
+  background: var(--g); color: #fff;
+  font-family: var(--font-titoli);
+  font-size: 20px; font-weight: 700;
+  cursor: pointer;
+}
+body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
+.tasto-calendario:active { opacity: .85; }
+.promemoria .nota-piccola { margin-top: 6px; }
+.tasto-link {
+  min-height: 44px; padding: 0;
+  border: none; background: none;
+  color: var(--grigio); font-size: 16px; text-decoration: underline;
+  cursor: pointer;
+}
+.promemoria-spento { margin: 8px 0 12px; font-size: 17px; color: var(--grigio); }

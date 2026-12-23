@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 5: senza PIN, scheda completa, modifica, elimina, foto, farmaci.
+// Schede Mediche – Tappa 6: senza PIN, scheda completa, foto, farmaci, promemoria nel Calendario.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -297,6 +297,7 @@ function bloccoFarmaci(b) {
             `Documentazione medica ${x.documentazione === "incompleta" ? "incompleta" : "mancante"}. Promemoria disattivato.`)
         : null,
       !scaduto(x) && nonIniziato(x) ? el("p", { class: "nota-inizio" }, `Inizia il ${formattaData(x.dal)}`) : null,
+      bloccoPromemoria(b, x),
       el("div", { class: "voce" }, el("span", { class: "etichetta" }, "Salvavita"), siNo(x.salvavita, "salvavita-si")),
       voce("Dose", x.dose),
       voce("Via", x.via),
@@ -326,6 +327,162 @@ async function cancellaFarmaco(b, farmaco) {
     return;
   }
   mostraScheda(aggiornato);
+  if (farmaco.calendario) avvisaCalendario(b.nome);
+}
+
+// ---------- Promemoria nel Calendario dell'iPhone (file .ics) ----------
+// Titolo degli eventi: "Medicine <nome>", mai il nome del farmaco (scelta dell'utente in CLAUDE.md).
+
+// Fine dell'anno scout: 31 luglio (di quest'anno, o del prossimo se luglio è passato).
+function fineAnnoScout() {
+  const d = new Date();
+  return `${d.getMonth() > 6 ? d.getFullYear() + 1 : d.getFullYear()}-07-31`;
+}
+
+function orariValidi(x) {
+  return [...new Set((x.orari || []).map(o => String(o).slice(0, 5)).filter(o => /^([01]\d|2[0-3]):[0-5]\d$/.test(o)))].sort();
+}
+
+// Da quando a quando suonano i promemoria (da oggi in poi). null = periodo già finito.
+function periodoPromemoria(x) {
+  const oggi = oggiISO();
+  const inizio = x.dal && x.dal > oggi ? x.dal : oggi;
+  const fine = x.al || fineAnnoScout();
+  return fine >= inizio ? { inizio, fine } : null;
+}
+
+function testoIcs(t) {
+  return String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+}
+
+// Le righe del file .ics non devono superare 75 byte: si vanno a capo con uno spazio.
+function piegaRiga(riga) {
+  const codifica = new TextEncoder();
+  const pezzi = [];
+  let attuale = "", byte = 0;
+  for (const carattere of riga) {
+    const n = codifica.encode(carattere).length;
+    if (byte + n > (pezzi.length ? 74 : 75)) { pezzi.push(attuale); attuale = ""; byte = 0; }
+    attuale += carattere; byte += n;
+  }
+  pezzi.push(attuale);
+  return pezzi.join("\r\n ");
+}
+
+function nuovoUid() {
+  return window.crypto && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function creaIcs(b, x) {
+  const { inizio, fine } = periodoPromemoria(x);
+  const titolo = testoIcs(`Medicine ${b.nome}`);
+  const data = iso => iso.replace(/-/g, "");
+  const adesso = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const righe = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Schede Mediche//IT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+  for (const orario of orariValidi(x)) {
+    righe.push(
+      "BEGIN:VEVENT",
+      `UID:${nuovoUid()}@schede`,
+      `DTSTAMP:${adesso}`,
+      `DTSTART:${data(inizio)}T${orario.replace(":", "")}00`, // ora locale del telefono
+      "DURATION:PT15M",
+      `RRULE:FREQ=DAILY;UNTIL=${data(fine)}T235959`,
+      `SUMMARY:${titolo}`,
+      "BEGIN:VALARM",
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${titolo}`,
+      "TRIGGER:PT0M", // allarme all'orario esatto
+      "END:VALARM",
+      "END:VEVENT"
+    );
+  }
+  righe.push("END:VCALENDAR");
+  return righe.map(piegaRiga).join("\r\n") + "\r\n";
+}
+
+// Apre il file nel Calendario dell'iPhone ("Aggiungi tutti").
+function apriFileCalendario(ics) {
+  const link = document.createElement("a");
+  link.href = "data:text/calendar;charset=utf-8," + encodeURIComponent(ics);
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+function fileIcs(b, ics) {
+  return new File([ics], `medicine-${semplifica(b.nome).replace(/[^a-z0-9]+/g, "-") || "bambino"}.ics`, { type: "text/calendar" });
+}
+
+const puoCondividereFile = (() => {
+  try {
+    return Boolean(navigator.canShare && navigator.canShare({ files: [new File(["x"], "prova.ics", { type: "text/calendar" })] }));
+  } catch (e) { return false; }
+})();
+
+// Ricorda orari e periodo messi nel Calendario: se poi cambiano, l'app avvisa di cancellare i vecchi eventi.
+async function ricordaCalendario(b, x) {
+  const ricordo = { orari: orariValidi(x), dal: x.dal || "", al: x.al || "" };
+  const aggiornato = { ...b, farmaci: { ...b.farmaci, elenco: b.farmaci.elenco.map(f => (f === x ? { ...f, calendario: ricordo } : f)) } };
+  bambini = bambini.map(y => (y.scheda === b.scheda ? aggiornato : y));
+  try { await salvaDati(); } catch (e) { /* il promemoria è già nel Calendario: non importa */ }
+  if (location.hash === `#scheda-${b.scheda}`) mostraScheda(aggiornato);
+}
+
+function aggiungiAlCalendario(b, x) {
+  apriFileCalendario(creaIcs(b, x)); // subito, finché vale il tocco sul tasto
+  ricordaCalendario(b, x);
+}
+
+async function condividiCalendario(b, x) {
+  try {
+    await navigator.share({ files: [fileIcs(b, creaIcs(b, x))], title: `Medicine ${b.nome}` });
+    ricordaCalendario(b, x);
+  } catch (e) { /* condivisione annullata */ }
+}
+
+function bloccoPromemoria(b, x) {
+  if (scaduto(x) || x.documentazione !== "completa") return null; // gli avvisi sopra spiegano già il perché
+  if (!orariValidi(x).length) {
+    return el("p", { class: "promemoria-spento" }, "Nessun orario (solo al bisogno): niente promemoria.");
+  }
+  const periodo = periodoPromemoria(x);
+  if (!periodo) return el("p", { class: "promemoria-spento" }, "Periodo finito: niente promemoria.");
+  return el("div", { class: "promemoria" },
+    el("button", { type: "button", class: "tasto-calendario", onclick: () => aggiungiAlCalendario(b, x) },
+      x.calendario ? "📅 Aggiungi di nuovo al Calendario" : "📅 Aggiungi al Calendario"),
+    el("p", { class: "nota-piccola" }, x.calendario
+      ? "Già aggiunto al Calendario. Se lo aggiungi di nuovo, gli eventi si doppiano."
+      : `"Medicine ${b.nome}" ogni giorno alle ${orariValidi(x).join(", ")}, fino al ${formattaData(periodo.fine)}.`),
+    puoCondividereFile
+      ? el("button", { type: "button", class: "tasto-link", onclick: () => condividiCalendario(b, x) },
+          "Il Calendario non si apre? Condividi il file")
+      : null
+  );
+}
+
+// Farmaci già messi nel Calendario che sono cambiati (orari, periodo, documentazione) o spariti.
+// A quelli rimasti uguali passa il ricordo del Calendario.
+function promemoriaCambiati(vecchio, nuovo) {
+  const vecchi = ((vecchio && vecchio.farmaci && vecchio.farmaci.elenco) || []).filter(f => f.calendario);
+  const nuovi = (nuovo.farmaci && nuovo.farmaci.stato === "si" && nuovo.farmaci.elenco) || [];
+  const cambiati = [];
+  for (const f of vecchi) {
+    const g = nuovi.find(n => n.nome === f.nome && !n.calendario);
+    const uguale = g && g.documentazione === "completa" &&
+      JSON.stringify([orariValidi(g), g.dal || "", g.al || ""]) ===
+      JSON.stringify([f.calendario.orari, f.calendario.dal, f.calendario.al]);
+    if (uguale) g.calendario = f.calendario;
+    else cambiati.push(f.nome);
+  }
+  return cambiati;
+}
+
+function avvisaCalendario(nome, farmaci) {
+  alert(`Ricordati di cancellare dal Calendario i vecchi eventi "Medicine ${nome}"` +
+    (farmaci && farmaci.length ? ` (${farmaci.join(", ")}).` : ".") +
+    "\n\nSe servono ancora, aggiungili di nuovo dalla scheda.");
 }
 
 function bloccoDaBanco(b) {
@@ -826,6 +983,7 @@ modulo.addEventListener("submit", async evento => {
     ? { scheda: bambini.reduce((max, b) => Math.max(max, b.scheda), 0) + 1, ...letto.bambino }
     : { ...vecchio, ...letto.bambino, scheda: vecchio.scheda };
   if (!bambino.foto) delete bambino.foto;
+  const daCancellare = promemoriaCambiati(vecchio, bambino);
 
   const prima = bambini;
   bambini = nuovo ? [...bambini, bambino] : bambini.map(b => (b.scheda === bambino.scheda ? bambino : b));
@@ -842,6 +1000,7 @@ modulo.addEventListener("submit", async evento => {
     try { localStorage.setItem("gruppo", bambino.gruppo); } catch (e) { /* non importa */ }
     tastiGruppo.forEach(t => t.setAttribute("aria-pressed", String(t.dataset.gruppo === bambino.gruppo)));
   }
+  if (daCancellare.length) avvisaCalendario(bambino.nome, daCancellare);
   indietro(); // dopo "Aggiungi" torna all'elenco, dopo "Modifica" torna alla scheda
 });
 
@@ -867,6 +1026,7 @@ tastoElimina.addEventListener("click", async () => {
   }
   fotografiaIniziale = statoModulo();
   vaiAllElenco();
+  if (((b.farmaci && b.farmaci.elenco) || []).some(f => f.calendario)) avvisaCalendario(b.nome);
 });
 
 document.getElementById("tasto-modifica").addEventListener("click", () => {
