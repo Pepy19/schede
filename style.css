@@ -639,33 +639,27 @@ body[data-gruppo="cerchio"] .tasto-aggiungi-voce { color: var(--g-scuro); border
 }
 .barra-salva .errore-modulo { margin-bottom: 10px; }
 
-/* ================= Allergie: tendine "Sintomi" e "Cosa fare" (chiuse all'apertura) ================= */
-.tendina {
-  margin: 8px 0 0;
-  border: 2px solid #f0b3ba;
-  border-radius: 12px;
-  background: var(--carta);
-}
+/* ================= Allergie: tendine "Sintomi" e "Cosa fare" (chiuse all'apertura, solo testo) ================= */
+.tendina { margin: 2px 0 0; }
 .tendina summary {
-  display: flex; align-items: center; justify-content: space-between;
-  min-height: 52px;
-  padding: 0 14px;
-  font-size: 21px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px;
+  font-size: 19px; font-weight: 700;
   color: var(--pericolo);
   cursor: pointer;
   list-style: none;
 }
 .tendina summary::-webkit-details-marker { display: none; }
-.tendina summary::after {
+.tendina summary::before {
   content: "";
-  width: 11px; height: 11px;
-  border-right: 3px solid currentColor; border-bottom: 3px solid currentColor;
-  transform: rotate(45deg) translateY(-3px);
+  width: 8px; height: 8px;
+  border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform .15s;
 }
-.tendina[open] summary::after { transform: rotate(-135deg) translate(-3px, 0); }
-.tendina[open] summary { border-bottom: 1px solid #f0b3ba; }
-.tendina p { margin: 0; padding: 10px 14px 12px; font-size: 20px; }
-.tendina-vuota { margin: 8px 0 0 !important; font-size: 17px; color: var(--grigio); }
+.tendina[open] summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+.tendina p { margin: 0 0 8px !important; padding-left: 18px; font-size: 19px; }
+.tendina-vuota { margin: 4px 0 0 !important; font-size: 16px; color: var(--grigio); }
 
 /* Foto: in preparazione ed errori */
 .foto-modulo .preparo { font-size: 15px; font-weight: 600; line-height: 1.2; padding: 6px; text-align: center; }

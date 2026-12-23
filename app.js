@@ -683,30 +683,66 @@ document.getElementById("tasto-modifica").addEventListener("click", () => {
 
 const erroreFoto = document.getElementById("errore-foto");
 
-// Apre l'immagine. Prima prova il modo più adatto all'iPhone (rispetta anche la rotazione
-// della foto), poi quello classico.
-async function apriImmagine(copia) {
-  if (window.createImageBitmap) {
-    try {
-      const bmp = await createImageBitmap(copia, { imageOrientation: "from-image" });
-      return { sorgente: bmp, larghezza: bmp.width, altezza: bmp.height, chiudi: () => bmp.close() };
-    } catch (e) { /* si prova il modo classico */ }
-  }
-  const indirizzo = URL.createObjectURL(copia);
-  try {
-    const img = new Image();
-    img.src = indirizzo;
-    await img.decode();
-    return { sorgente: img, larghezza: img.naturalWidth, altezza: img.naturalHeight, chiudi: () => {} };
-  } finally {
-    URL.revokeObjectURL(indirizzo);
-  }
+const ATTESA_FOTO = 10000; // massimo 10 secondi per ogni modo di aprire la foto
+
+function conTempoMassimo(promessa, ms) {
+  let timer;
+  return Promise.race([
+    promessa,
+    new Promise((_, ko) => { timer = setTimeout(() => ko(new Error("troppo tempo")), ms); })
+  ]).finally(() => clearTimeout(timer));
 }
 
-async function preparaFoto(file) {
-  // Prima copio la foto nella memoria dell'app: la copia temporanea dell'iPhone può sparire.
-  const copia = new Blob([await file.arrayBuffer()], { type: file.type || "image/jpeg" });
-  const immagine = await apriImmagine(copia);
+function caricaImg(indirizzo, chiudi) {
+  return new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => ok({ sorgente: img, larghezza: img.naturalWidth, altezza: img.naturalHeight, chiudi });
+    img.onerror = () => ko(new Error("immagine non leggibile"));
+    img.src = indirizzo;
+  });
+}
+
+// Tre modi per aprire la foto: se uno si blocca o sbaglia, si prova il successivo.
+const MODI_FOTO = [
+  { nome: "1", prova: async file => {
+      if (!window.createImageBitmap) throw new Error("non disponibile");
+      const bmp = await createImageBitmap(file);
+      return { sorgente: bmp, larghezza: bmp.width, altezza: bmp.height, chiudi: () => bmp.close() };
+    } },
+  { nome: "2", prova: async file => {
+      const indirizzo = URL.createObjectURL(file);
+      try { return await caricaImg(indirizzo, () => URL.revokeObjectURL(indirizzo)); }
+      catch (e) { URL.revokeObjectURL(indirizzo); throw e; }
+    } },
+  { nome: "3", prova: async file => {
+      const indirizzo = await new Promise((ok, ko) => {
+        const lettore = new FileReader();
+        lettore.onload = () => ok(lettore.result);
+        lettore.onerror = () => ko(lettore.error || new Error("lettura non riuscita"));
+        lettore.readAsDataURL(file);
+      });
+      return caricaImg(indirizzo, () => {});
+    } }
+];
+
+async function apriImmagine(file, avanzamento) {
+  const problemi = [];
+  for (const modo of MODI_FOTO) {
+    avanzamento(modo.nome);
+    try {
+      const immagine = await conTempoMassimo(modo.prova(file), ATTESA_FOTO);
+      if (immagine.larghezza && immagine.altezza) return immagine;
+      immagine.chiudi();
+      problemi.push(`${modo.nome}: immagine vuota`);
+    } catch (e) {
+      problemi.push(`${modo.nome}: ${(e && e.message) || (e && e.name) || "errore"}`);
+    }
+  }
+  throw new Error(problemi.join("; "));
+}
+
+async function preparaFoto(file, avanzamento) {
+  const immagine = await apriImmagine(file, avanzamento);
   try {
     const { larghezza, altezza } = immagine;
     if (!larghezza || !altezza) throw new Error("immagine vuota");
@@ -731,13 +767,17 @@ fileFoto.addEventListener("change", async () => {
   fotoInCorso = true;
   erroreFoto.hidden = true;
   anteprimaFoto.classList.add("in-corso");
-  anteprimaFoto.replaceChildren(el("span", { class: "preparo" }, "Preparo la foto…"));
+  const scritta = el("span", { class: "preparo" }, "Preparo la foto…");
+  anteprimaFoto.replaceChildren(scritta);
+  const avanzamento = modo => {
+    scritta.textContent = modo === "1" ? "Preparo la foto…" : `Preparo la foto… (tentativo ${modo} di 3)`;
+  };
   try {
-    fotoModulo = await preparaFoto(file);
+    fotoModulo = await preparaFoto(file, avanzamento);
     erroreModulo.hidden = true;
   } catch (e) {
     erroreFoto.textContent = `Non riesco a leggere questa foto. Prova con un'altra. ` +
-      `(dettaglio: ${e && e.name ? e.name : "errore"}${e && e.message ? " – " + e.message : ""}; ` +
+      `(dettaglio: ${(e && e.message) || (e && e.name) || "errore"} – ` +
       `${file.type || "tipo sconosciuto"}, ${Math.round(file.size / 1024)} KB)`;
     erroreFoto.hidden = false;
   } finally {
