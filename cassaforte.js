@@ -159,7 +159,21 @@ const Cassaforte = (() => {
   function scriviTentativi(t) {
     return scrivi("tentativi", t);
   }
+  // Legge e aggiorna i tentativi in UNA sola transazione (nessuno può infilarsi in mezzo).
+  // cambia(t) restituisce { nuovo, esito }: "nuovo" viene salvato, "esito" restituito.
+  function aggiornaTentativi(cambia) {
+    return operazione("readwrite", archivio => {
+      let esito;
+      const lettura = archivio.get("tentativi");
+      lettura.onsuccess = () => {
+        const risposta = cambia(lettura.result || { errori: 0, attesaRestante: 0 });
+        esito = risposta.esito;
+        if (risposta.nuovo) archivio.put(risposta.nuovo, "tentativi");
+      };
+      return { get result() { return esito; } };
+    });
+  }
 
   return { esiste, sbloccata, salva, creaPin, sblocca, pinGiusto, cambiaPin, blocca,
-           cancellaTutto, leggiTentativi, scriviTentativi };
+           cancellaTutto, leggiTentativi, scriviTentativi, aggiornaTentativi };
 })();
