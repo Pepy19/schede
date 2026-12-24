@@ -3,7 +3,7 @@
 // Ad ogni aggiornamento dell'app cambiare VERSIONE: alla riapertura successiva l'app si aggiorna.
 "use strict";
 
-const VERSIONE = "schede-v23";
+const VERSIONE = "schede-v24";
 // File temporaneo del promemoria per il Calendario: lo prepara l'app, resta solo sul telefono.
 const CACHE_PROMEMORIA = "promemoria";
 const FILE = [
