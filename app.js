@@ -939,9 +939,77 @@ function trovaPerNome(testo) {
   return k ? bambini.filter(b => chiaveNome(`${b.cognome} ${b.nome}`) === k) : [];
 }
 
+// "NicolòRossiC1.pdf", "rossi_nicolo c1+c2.pdf", "ROSSI NICOLO modulo C2.pdf"
+// -> { parole: ["Nicolò", "Rossi"], tipi: ["C1"] }
+const PAROLE_FILE = new Set(("e ed modulo moduli scheda schede sanitaria autorizzazione farmaci farmaco agesci annuale scan scansione " +
+  "scansionato copia copy firmato firmata compilato compilata pdf img image foto photo pagina pag documento doc file").split(" "));
+function leggiNomeFile(nomeFile) {
+  const tipi = new Set();
+  const testo = String(nomeFile || "").normalize("NFC").replace(/\.[a-z0-9]{2,5}$/i, "")
+    .replace(/c\s?1\s?(?:e|-|_|\+|&)?\s?c?\s?2(?!\d)/gi, () => { tipi.add("C1").add("C2"); return " "; })
+    .replace(/(?:c|(?<!\p{L})c\s)([12])(?!\d)/giu, (_, n) => { tipi.add(`C${n}`); return " "; })
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
+  const parole = testo.split(/[^\p{L}'’]+/u).filter(p => p && !PAROLE_FILE.has(semplifica(p)));
+  return { parole, tipi: [...tipi].sort() };
+}
+const attaccato = t => semplifica(t).replace(/[^\p{L}]/gu, "");
+const chiaveFile = n => (n.parole.length ? n.parole.map(attaccato).sort().join(" ") : "");
+
+// I bambini con il nome del file: prima quelli uguali, poi quelli con un nome in più o in meno (es. secondo nome).
+function trovaPerFile({ parole }) {
+  if (!parole.length) return [];
+  const unito = attaccato(parole.join("")), k = chiaveNome(parole.join(" "));
+  const uguali = bambini.filter(b => unito === attaccato(b.cognome + b.nome) || unito === attaccato(b.nome + b.cognome) ||
+    k === chiaveNome(`${b.cognome} ${b.nome}`));
+  if (uguali.length || parole.length < 2) return uguali;
+  const sue = k.split(" ");
+  return bambini.filter(b => {
+    const altre = chiaveNome(`${b.cognome} ${b.nome}`).split(" ");
+    return altre.length > 1 && (sue.every(p => altre.includes(p)) || altre.every(p => sue.includes(p)));
+  });
+}
+
+// Due nomi che non possono essere lo stesso bambino, tollerando qualche lettera letta male.
+function nomiDiversi(a, b) {
+  const pa = chiaveNome(a).split(" ").filter(Boolean), pb = chiaveNome(b).split(" ").filter(Boolean);
+  if (!pa.length || !pb.length) return false;
+  const simili = (x, y) => ModuliPdf.distanza(x, y) <= Math.min(2, Math.floor(Math.min(x.length, y.length) / 3));
+  const [meno, piu] = pa.length <= pb.length ? [pa, pb] : [pb, pa];
+  if (meno.length === 1) {
+    const uno = meno[0], altri = piu.join("");
+    return !(uno.length === altri.length && [...uno].sort().join("") === [...altri].sort().join("")) && !piu.some(p => simili(uno, p));
+  }
+  return !meno.every(p => piu.some(q => simili(p, q)));
+}
+
+// Mette insieme il C1 e il C2 dello stesso bambino: un controllo solo.
+function unisciDati(parti) {
+  const c1 = parti.find(p => p.tipo === "C1");
+  const tutti = campo => [...new Set(parti.flatMap(p => p[campo] || []))];
+  return {
+    parti, tipo: parti.map(p => p.tipo).join(" + "), daTesto: Boolean(parti[0].daTesto),
+    bambino: (parti.find(p => p.bambino) || { bambino: "" }).bambino,
+    genitori: ((c1 && c1.genitori.length ? c1 : parti.find(p => p.genitori.length)) || parti[0]).genitori,
+    avvisi: tutti("avvisi"), presi: tutti("presi")
+  };
+}
+
+// Il nome per una scheda nuova: dal testo scritto a mano vale di più quello del file, che hai scritto tu.
+function nomeModulo(m) {
+  const letto = (m.dati && m.dati.bambino) || "", file = m.nome ? m.nome.parole : [];
+  if (file.length < 2 || (letto && !m.dati.daTesto)) return letto || file.join(" ");
+  // Nel modulo c'è "cognome e nome": se il testo lo fa capire, metto il nome del file nello stesso ordine.
+  const prima = chiaveNome(letto) ? semplifica(letto).split(/\s+/)[0] : "";
+  const vicino = prima ? file.findIndex(p => ModuliPdf.distanza(attaccato(p), prima) <= 1) : -1;
+  if (vicino === 0) return file.join(" ");
+  if (vicino > 0) return [...file.slice(vicino), ...file.slice(0, vicino)].join(" ");
+  return [...file.slice(1), file[0]].join(" "); // come "NicolòRossi": prima il nome
+}
+
 function collegaModulo(m) {
   if (m.errore || m.sceltaAMano || m.stato !== "da-fare") return;
-  const trovati = trovaPerNome(m.dati.bambino);
+  const daFile = m.nome ? trovaPerFile(m.nome) : [];
+  const trovati = daFile.length ? daFile : trovaPerNome(m.dati.bambino);
   m.scelta = trovati.length === 1 ? trovati[0].scheda : "";
   m.ambiguo = trovati.length > 1;
 }
@@ -959,59 +1027,99 @@ vistaCarica.file.addEventListener("change", async () => {
   vistaCarica.inizia.hidden = true;
   vistaCarica.esito.replaceChildren(el("p", { class: "riepilogo-piu" }, `Leggo ${files.length === 1 ? "1 file" : `${files.length} file`}…`));
   const letti = [];
-  // Più foto insieme: di solito sono le pagine dello stesso modulo.
-  const pagine = files.filter(f => eImmagine(f) && f.size <= 40 * 1024 * 1024);
-  const unite = pagine.length > 1 && pagine.length <= 12 &&
-    confirm(`Le ${pagine.length} foto sono pagine dello stesso modulo?\n\nOK = sì, un modulo solo.\nAnnulla = no, ogni foto è un modulo diverso.`);
-  if (unite) letti.push({ nomeFile: pagine[0].name, foto: pagine.map(fotoDa), dati: null, scelta: "", stato: "serve-testo" });
+  const nuovo = (f, altro) => letti.push({ nomeFile: f.name, nome: leggiNomeFile(f.name), scelta: "", avvisiFile: [], ...altro });
+  const paginaDa = (blob, f) => ({ ...fotoDa(blob), suggerito: leggiNomeFile(f.name).tipi.length === 1 ? leggiNomeFile(f.name).tipi[0] : "" });
+  // Più foto senza il nome di un bambino: di solito sono le pagine dello stesso modulo.
+  const pagine = files.filter(f => eImmagine(f) && f.size <= 40 * 1024 * 1024 && !trovaPerFile(leggiNomeFile(f.name)).length);
+  const unite = pagine.length > 1 && pagine.length <= ModuliPdf.MAX_PAGINE && pagine.length === files.length &&
+    confirm(`Le ${pagine.length} foto sono pagine dello stesso bambino?\n\nOK = sì, un bambino solo.\nAnnulla = no, bambini diversi.`);
+  if (unite) nuovo(pagine[0], { foto: pagine.map(f => paginaDa(f, f)), dati: null, stato: "serve-testo" });
   for (const f of files) {
     if (unite && pagine.includes(f)) continue;
     if (eImmagine(f)) {
-      letti.push(f.size > 40 * 1024 * 1024
-        ? { nomeFile: f.name, errore: "Foto troppo grande.", stato: "errore" }
-        : { nomeFile: f.name, foto: [fotoDa(f)], dati: null, scelta: "", stato: "serve-testo" });
+      nuovo(f, f.size > 40 * 1024 * 1024 ? { errore: "Foto troppo grande.", stato: "errore" }
+        : { foto: [paginaDa(f, f)], immagine: true, dati: null, stato: "serve-testo" });
       continue;
     }
-    let dati;
+    const scansione = imm => nuovo(f, {
+      foto: imm.immagini.map(b => paginaDa(b, f)), scansione: true, dati: null, stato: "serve-testo",
+      avvisiFile: imm.mancanti ? [`${imm.mancanti === 1 ? "1 pagina del file non si vede" : `${imm.mancanti} pagine del file non si vedono`}: controllala dall'originale.`] : []
+    });
+    let esito;
     try {
-      if (f.size > 25 * 1024 * 1024) dati = { errore: "File troppo grande." };
+      if (f.size > 25 * 1024 * 1024) esito = { errore: "File troppo grande." };
       else {
         const contenuto = await f.arrayBuffer();
-        dati = await ModuliPdf.leggi(contenuto);
-        if (dati.errore && dati.codice === "senza-campi") {
+        esito = await ModuliPdf.leggi(contenuto);
+        if (esito.errore && esito.codice === "senza-campi") {
           // PDF senza campi: forse è una scansione. Tiro fuori le immagini delle pagine.
           const imm = await ModuliPdf.immagini(contenuto);
-          if (imm.immagini) {
-            letti.push({ nomeFile: f.name, foto: imm.immagini.slice(0, 12).map(fotoDa), scansione: true, dati: null, scelta: "", stato: "serve-testo" });
-            continue;
-          }
-          dati = { errore: "È una scansione che non riesco a mostrare: fai uno screenshot di ogni pagina e caricalo come foto." };
+          if (imm.immagini) { scansione(imm); continue; }
+          esito = { errore: "È una scansione che non riesco a mostrare: fai uno screenshot di ogni pagina e caricalo come foto." };
+        } else if (!esito.errore && esito.moduli.length === 1) {
+          // Un modulo compilato al computer e, nello stesso file, l'altro scansionato: servono tutti e due.
+          const imm = await ModuliPdf.immagini(contenuto);
+          if (imm.immagini) scansione({ immagini: imm.immagini, mancanti: 0 });
         }
       }
     } catch (e) {
-      dati = { errore: "Non riesco a leggere questo file." };
+      esito = { errore: "Non riesco a leggere questo file." };
     }
-    letti.push(dati.errore
-      ? { nomeFile: f.name, errore: dati.errore, stato: "errore" }
-      : { nomeFile: f.name, dati, scelta: "", stato: "da-fare" });
+    if (esito.errore) nuovo(f, { errore: esito.errore, stato: "errore" });
+    else nuovo(f, { dati: unisciDati(esito.moduli), stato: "da-fare" });
   }
+  unisciFile(letti);
+  letti.forEach(controllaTipi);
   // PDF letti: stesso bambino vicino, prima il C1 e poi il C2. Poi foto e scansioni, nell'ordine scelto.
   // I file non letti in fondo.
   schedeCreateOra.clear();
   liberaFoto(codaModuli);
   const gruppo = m => (m.errore ? 2 : m.foto ? 1 : 0);
+  fotoInviate = null;
+  leggiUnoAllaVolta = false;
+  scriviErroreLettura("");
   codaModuli = letti.sort((a, b) =>
     gruppo(a) - gruppo(b) ||
-    (gruppo(a) ? 0 : chiaveNome(a.dati.bambino).localeCompare(chiaveNome(b.dati.bambino), "it")) ||
+    (gruppo(a) ? 0 : chiaveNome(nomeModulo(a)).localeCompare(chiaveNome(nomeModulo(b)), "it")) ||
     (gruppo(a) ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
   codaModuli.forEach(collegaModulo);
   mostraCoda();
-  // Un solo modulo in foto: vado subito alla lettura (se la pagina è ancora aperta).
-  if (codaModuli.length === 1 && codaModuli[0].stato === "serve-testo" && location.hash === "#carica") apriFoto(0);
 });
 
+// "NicolòRossiC1" e "NicolòRossiC2": stesso bambino, una voce sola nell'elenco.
+// Solo se è sicuro: tipi diversi (dal nome del file o dal contenuto), oppure foto con lo stesso nome.
+function unisciFile(letti) {
+  for (let i = 0; i < letti.length; i++) {
+    const a = letti[i], k = a.errore ? "" : chiaveFile(a.nome);
+    if (!k) continue;
+    for (let j = i + 1; j < letti.length; j++) {
+      const b = letti[j];
+      if (b.errore || chiaveFile(b.nome) !== k) continue;
+      if (a.foto && b.foto) {
+        const diversi = a.nome.tipi.length === 1 && b.nome.tipi.length === 1 && a.nome.tipi[0] !== b.nome.tipi[0];
+        if (!(diversi || (a.immagine && b.immagine)) || a.foto.length + b.foto.length > ModuliPdf.MAX_PAGINE) continue;
+        a.foto.push(...b.foto);
+      } else if (a.dati && b.dati) {
+        if (a.dati.parti.some(p => b.dati.parti.some(q => q.tipo === p.tipo))) continue;
+        a.dati = unisciDati([...a.dati.parti, ...b.dati.parti].sort((x, y) => x.tipo.localeCompare(y.tipo)));
+      } else continue;
+      a.nome = { ...a.nome, tipi: [...new Set([...a.nome.tipi, ...b.nome.tipi])].sort() };
+      a.avvisiFile.push(...b.avvisiFile);
+      letti.splice(j, 1);
+      j--;
+    }
+  }
+}
+
+// Il nome del file promette un C1 o un C2 che dentro non ho trovato: va detto.
+function controllaTipi(m) {
+  if (!m.dati || !m.nome) return;
+  const mancano = m.nome.tipi.filter(t => !m.dati.parti.some(p => p.tipo === t));
+  m.manca = mancano.length ? `Nel nome del file c'è ${mancano.join(" e ")}, ma dentro ho trovato solo ${m.dati.tipo}. Controlla.` : "";
+}
+
 function sceltaBambino(m) {
-  const scelta = el("select", { class: "scelta-bambino", "aria-label": `Bambino del modulo ${m.dati.tipo} di ${m.dati.bambino || "nome mancante"}` });
+  const scelta = el("select", { class: "scelta-bambino", "aria-label": `Bambino del modulo ${m.dati.tipo} di ${nomeModulo(m) || "nome mancante"}` });
   scelta.append(el("option", { value: "" }, m.ambiguo ? "Più bambini con questo nome: scegli" : "Non trovato: scegli il bambino"));
   for (const b of [...bambini].sort(confrontaNomi)) {
     scelta.append(el("option", { value: String(b.scheda) },
@@ -1037,6 +1145,7 @@ function mostraCoda() {
   vistaCarica.inizia.textContent = pronti.length
     ? `Controlla e salva (${pronti.length === 1 ? "1 modulo" : `${pronti.length} moduli`})`
     : "Scegli i bambini qui sopra";
+  mostraLettura();
   if (!codaModuli.length) { vistaCarica.esito.replaceChildren(); return; }
 
   const conta = stato => letti.filter(m => m.stato === stato).length;
@@ -1047,8 +1156,6 @@ function mostraCoda() {
     el("p", { class: "riepilogo-piu" }, `Letti: ${letti.length}` + (nonLetti ? `, non letti: ${nonLetti}` : "")),
     conta("salvato") || conta("saltato")
       ? el("p", { class: "riepilogo-piu" }, `Salvati: ${conta("salvato")}, saltati: ${conta("saltato")}, da fare: ${daFare.length}`) : null,
-    senzaTesto
-      ? el("p", { class: "riepilogo-piu errore" }, `Foto e scansioni da leggere: ${senzaTesto}. Per ognuna tocca «Leggi».`) : null,
     daFare.some(m => m.scelta === "")
       ? el("p", { class: "riepilogo-piu errore" }, "Alcuni moduli non hanno un bambino: sceglilo dall'elenco.") : null,
     el("ul", { class: "lista-piu lista-moduli" }, codaModuli.map((m, i) => {
@@ -1062,15 +1169,19 @@ function mostraCoda() {
       if (m.stato === "serve-testo") {
         return el("li", { class: "riga-piu riga-modulo serve-testo" },
           miniatura,
-          el("span", { class: "tipo-modulo" }, m.scansione ? "Scansione" : "Foto"),
-          el("span", { class: "nome-piu" }, pagine),
-          el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => apriFoto(i) }, "Leggi"));
+          el("span", { class: "nome-piu" }, `${m.nome.parole.join(" ") || (m.scansione ? "Scansione" : "Foto")} (${pagine})`),
+          m.dubbio ? el("span", { class: "stato-riga errore" }, m.dubbio === "tipo" ? "Non capisco che modulo è:"
+            : "Sembrano i moduli di più bambini: serve un file per ogni bambino. Se invece è uno solo, dimmi che cos'è:") : null,
+          m.dubbio ? el("div", { class: "tasti-tipo" }, [["C1", "C1"], ["C2", "C2"], ["entrambi", "Tutti e due"]].map(([t, nome]) =>
+            el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => { compilaModulo(m, m.testi, t); mostraCoda(); } }, nome))) : null,
+          el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Altri modi"));
       }
       const collegato = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
       return el("li", { class: `riga-piu riga-modulo ${m.stato}` },
         miniatura,
         el("span", { class: "tipo-modulo" }, m.foto ? `${m.dati.tipo} · ${m.scansione ? "scansione" : "foto"}` : m.dati.tipo),
-        el("span", { class: "nome-piu" }, m.dati.bambino || (m.foto ? "Nome non trovato nel testo" : "Nome mancante nel modulo")),
+        el("span", { class: "nome-piu" }, nomeModulo(m) || (m.foto ? "Nome non trovato nel testo" : "Nome mancante nel modulo")),
+        m.manca && m.stato === "da-fare" ? el("span", { class: "stato-riga errore" }, m.manca) : null,
         m.foto && m.stato === "da-fare"
           ? el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Rileggi il testo") : null,
         m.stato === "salvato" ? el("span", { class: "stato-riga fatto" }, "Salvato") : null,
@@ -1105,7 +1216,7 @@ function applicaModulo(vecchio, m, avvisi = []) {
   if (vecchio) {
     b = JSON.parse(JSON.stringify(vecchio));
   } else {
-    const parole = String(d.bambino || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean).map(maiuscoleGiuste);
+    const parole = String(nomeModulo(m)).replace(/\s+/g, " ").trim().split(" ").filter(Boolean).map(maiuscoleGiuste);
     const k = parole.length > 1 ? divisioneNormale(parole, false) : parole.length;
     b = {
       gruppo: m.scelta === "nuovo-cerchio" ? "cerchio" : "branco",
@@ -1114,7 +1225,12 @@ function applicaModulo(vecchio, m, avvisi = []) {
       patologie: { stato: "non_compilato" }, farmaci: { stato: "non_compilato" }, daBanco: { stato: "non_compilato" }
     };
   }
-  if (d.daTesto) { applicaTesto(b, d, avvisi); return b; }
+  for (const parte of d.parti) applicaParte(b, parte, avvisi);
+  return b;
+}
+
+function applicaParte(b, d, avvisi) {
+  if (d.daTesto) { applicaTesto(b, d, avvisi); return; }
   const [primo, secondo] = d.genitori;
   if (d.tipo === "C1") {
     if (primo && primo.telefono) b.mamma = primo.telefono;
@@ -1129,7 +1245,6 @@ function applicaModulo(vecchio, m, avvisi = []) {
     b.farmaci = JSON.parse(JSON.stringify(d.farmaci));
     b.daBanco = JSON.parse(JSON.stringify(d.daBanco));
   }
-  return b;
 }
 
 // Dal testo di una foto: si aggiunge, non si cancella. Quello che c'è già nella scheda resta;
@@ -1139,6 +1254,8 @@ function applicaTesto(b, d, avvisi) {
   const [primo, secondo] = d.genitori;
   const metti = (campo, g, chi) => {
     if (!g || !g.telefono) return;
+    // Nel C1 e nel C2 i genitori possono essere in ordine diverso: il numero c'è già, va bene così.
+    if ([b.mamma, b.papa].some(x => x && x.replace(/\D/g, "") === g.telefono.replace(/\D/g, ""))) return;
     if (!b[campo]) b[campo] = g.telefono;
     else if (b[campo].replace(/\D/g, "") !== g.telefono.replace(/\D/g, "")) {
       avvisi.push(`Nel testo c'è un altro numero per ${chi}: ${g.telefono}. Nella scheda ho lasciato quello di prima: cambialo tu se serve.`);
@@ -1184,14 +1301,14 @@ function apriControllo(i) {
   if (typeof m.scelta === "string" && m.scelta.startsWith("nuovo")) {
     // Il modulo "gemello" (il C2 dopo il C1, o il contrario) può andare sulla scheda appena creata,
     // ma solo se è una sola e solo se lo confermi: potrebbero essere due bambini con lo stesso nome.
-    const k = chiaveNome(m.dati.bambino);
+    const k = chiaveNome(nomeModulo(m));
     const candidate = (k ? schedeCreateOra.get(k) || [] : [])
       .filter(c => c.tipo !== m.dati.tipo)
       .map(c => trovaBambino(c.scheda))
       .filter(b => b && chiaveNome(`${b.cognome} ${b.nome}`) === k);
     if (candidate.length === 1) {
       const b = candidate[0];
-      if (confirm(`Il modulo ${m.dati.tipo} di ${m.dati.bambino} va sulla scheda appena creata?\n\n` +
+      if (confirm(`Il modulo ${m.dati.tipo} di ${nomeModulo(m)} va sulla scheda appena creata?\n\n` +
           `${b.cognome} ${b.nome} (${NOME_GRUPPO[b.gruppo]}, ${b.extra ? "Extra" : NOME_ANNO[b.anno]})\n\n` +
           "OK = sì, è lo stesso bambino.\nAnnulla = no, crea un'altra scheda nuova.")) m.scelta = b.scheda;
     }
@@ -1202,7 +1319,19 @@ function apriControllo(i) {
     mostraCoda();
     return;
   }
-  const avvisiInPiu = [];
+  // Il nome scritto nel modulo deve essere quello del bambino: se no potrebbe essere lo scambio di due file.
+  const atteso = vecchio ? `${vecchio.cognome} ${vecchio.nome}` : nomeModulo(m);
+  const altri = [...new Set(m.dati.parti.filter(p => p.bambino && nomiDiversi(p.bambino, atteso)).map(p => `${p.tipo}: ${p.bambino}`))];
+  if (altri.length && m.nomeConfermato !== atteso) {
+    if (!confirm(`Attenzione, i nomi non coincidono.\n\nScheda: ${atteso}\nNel modulo leggo:\n${altri.join("\n")}\n\n` +
+        "OK = è lo stesso bambino (nome letto male).\nAnnulla = no, scelgo io la scheda.")) {
+      m.scelta = ""; m.sceltaAMano = true;
+      mostraCoda();
+      return;
+    }
+    m.nomeConfermato = atteso;
+  }
+  const avvisiInPiu = [...m.avvisiFile, ...(m.manca ? [m.manca] : [])];
   riempiModulo(applicaModulo(vecchio, m, avvisiInPiu));
   moduloInControllo = i;
   mostraBannerCarica(m, vecchio, avvisiInPiu);
@@ -1216,7 +1345,7 @@ function mostraBannerCarica(m, vecchio, avvisiInPiu = []) {
   const letti = codaModuli.filter(x => !x.errore);
   const origine = m.foto ? (m.scansione ? " scansionato" : " da foto") : "";
   const parti = [
-    el("h2", null, `Modulo ${d.tipo}${origine} (${letti.indexOf(m) + 1} di ${letti.length})`),
+    el("h2", null, `${d.parti.length > 1 ? "Moduli" : "Modulo"} ${d.tipo}${origine} (${letti.indexOf(m) + 1} di ${letti.length})`),
     el("p", null, `${d.daTesto ? "Nel testo" : "Nel PDF"}: ${d.bambino || "nome mancante"}.`),
     el("p", { class: "forte" }, vecchio
       ? `Salvo sulla scheda di ${vecchio.cognome} ${vecchio.nome} (${NOME_GRUPPO[vecchio.gruppo]}, ${vecchio.extra ? "Extra" : NOME_ANNO[vecchio.anno]}).`
@@ -1224,14 +1353,14 @@ function mostraBannerCarica(m, vecchio, avvisiInPiu = []) {
     el("p", null, d.daTesto
       ? (d.presi.length ? `Dal testo ho preso: ${d.presi.join(", ")}. Il resto della scheda non l'ho toccato.`
         : "Dal testo non ho preso niente: compila guardando l'immagine.")
-      : d.tipo === "C1"
+      : d.parti.map(p => (p.tipo === "C1"
         ? "Dal C1 ho preso telefoni, allergie, intolleranze e patologie."
-        : "Dal C2 ho preso farmaci e farmaci da banco."),
+        : "Dal C2 ho preso farmaci e farmaci da banco.")).join(" ")),
     el("p", { class: "forte" }, m.foto
       ? "Controlla ogni campo con l'immagine del modulo qui sopra, poi tocca Salva."
       : "Controlla ogni campo con il modulo davanti, poi tocca Salva.")
   ];
-  if (d.tipo === "C1" && d.genitori.length) {
+  if (d.parti[0].tipo === "C1" && d.genitori.length) {
     let scambiati = false;
     const riga = el("p");
     const scrivi = () => {
@@ -1257,12 +1386,15 @@ function mostraBannerCarica(m, vecchio, avvisiInPiu = []) {
 
 // Evidenzia i campi che l'app ha "indovinato" dal testo (orari, via, conservazione) e i telefoni.
 function evidenziaDaControllare(m, vecchio) {
+  for (const parte of m.dati.parti) evidenziaParte(parte, m, vecchio);
+}
+
+function evidenziaParte(d, m, vecchio) {
   const segna = nodo => { if (nodo) nodo.classList.add("da-controllare"); };
-  if (m.dati.daTesto) {
+  if (d.daTesto) {
     // Dal testo di una foto: si segnano i telefoni e le sezioni intere in cui ho scritto qualcosa.
-    const d = m.dati;
     const sezioneDi = nome => { const x = modulo.querySelector(`[name="${nome}-stato"]`); return x && x.closest(".sezione-modulo"); };
-    if (!vecchio && d.bambino) { segna(modulo.elements.nome.closest(".campo")); segna(modulo.elements.cognome.closest(".campo")); }
+    if (!vecchio && nomeModulo(m)) { segna(modulo.elements.nome.closest(".campo")); segna(modulo.elements.cognome.closest(".campo")); }
     if (d.genitori.some(g => g.telefono)) { segna(modulo.elements.mamma.closest(".campo")); segna(modulo.elements.papa.closest(".campo")); }
     if (d.tipo === "C1") {
       for (const k of ["allergie", "intolleranze", "patologie"]) if (d[k] && d[k].stato === "si") segna(sezioneDi(k));
@@ -1272,12 +1404,12 @@ function evidenziaDaControllare(m, vecchio) {
     }
     return;
   }
-  if (m.dati.tipo === "C1") {
+  if (d.tipo === "C1") {
     segna(modulo.elements.mamma.closest(".campo"));
     segna(modulo.elements.papa.closest(".campo"));
     return;
   }
-  const elenco = (m.dati.farmaci && m.dati.farmaci.elenco) || [];
+  const elenco = (d.farmaci && d.farmaci.elenco) || [];
   contenitoreFarmaci.querySelectorAll(".voce-farmaco").forEach((voce, j) => {
     for (const cosa of (elenco[j] && elenco[j].suggeriti) || []) {
       if (cosa === "orari") segna(voce.querySelector(".elenco-orari").closest(".campo"));
@@ -1335,25 +1467,154 @@ function nascondiFotoControllo() {
   fotoControllo.replaceChildren();
 }
 
-// ---------- Pagina "Leggi il modulo": 1. legge il Comando Rapido, 2. incolla e compila ----------
+// ---------- Lettura con l'iPhone, a gruppi: 1. legge il Comando Rapido, 2. incolla e compila ----------
+// L'app manda le pagine di più bambini insieme; il comando risponde con il testo di ogni pagina, separato da ###.
+// Le pagine lette devono essere tante quante quelle mandate, se no il testo di un bambino finirebbe a un altro.
+const vistaLettura = {
+  zona: document.getElementById("lettura-iphone"),
+  titolo: document.getElementById("titolo-lettura"),
+  manda: document.getElementById("tasto-manda-foto"),
+  incolla: document.getElementById("tasto-incolla-foto"),
+  errore: document.getElementById("errore-lettura"),
+  quanti: document.getElementById("quanti-insieme"),
+  aiuto: document.getElementById("aiuto-comando")
+};
+let fotoInviate = null; // { moduli: [{ m, pagine }], totale } dell'ultimo invio
+let leggiUnoAllaVolta = false; // dopo una lettura che non torna
+const testiUsati = new Map(); // testo incollato -> invio a cui apparteneva (solo in memoria)
+try { vistaLettura.quanti.value = localStorage.getItem("file-per-volta") || "3"; } catch (e) { /* non importa */ }
+if (!vistaLettura.quanti.value) vistaLettura.quanti.value = "3";
+let comandoPronto = false; // il Comando Rapido ha già funzionato almeno una volta
+try { comandoPronto = localStorage.getItem("comando-separa") === "1"; } catch (e) { /* non importa */ }
+vistaLettura.aiuto.open = !comandoPronto;
+
+const daLeggere = () => codaModuli.filter(m => m.stato === "serve-testo" && !m.dubbio);
+const prossimoGruppo = () => daLeggere().slice(0, leggiUnoAllaVolta ? 1 : Number(vistaLettura.quanti.value) || 1);
+
+function mostraLettura() {
+  const restano = daLeggere(), gruppo = prossimoGruppo();
+  vistaLettura.zona.hidden = !restano.length;
+  if (!restano.length) return;
+  const pagine = gruppo.reduce((n, m) => n + m.foto.length, 0);
+  vistaLettura.titolo.textContent = `Da leggere: ${restano.length === 1 ? "1 bambino" : `${restano.length} bambini`}`;
+  vistaLettura.manda.textContent = `1. Fai leggere all'iPhone (${gruppo.length === restano.length ? "" : `${gruppo.length} di ${restano.length}, `}${pagine === 1 ? "1 pagina" : `${pagine} pagine`})`;
+}
+
+function scriviErroreLettura(testo) {
+  vistaLettura.errore.textContent = testo;
+  vistaLettura.errore.hidden = !testo;
+  if (testo) vistaLettura.errore.scrollIntoView({ block: "center" });
+}
+
+vistaLettura.quanti.addEventListener("change", () => {
+  leggiUnoAllaVolta = false;
+  try { localStorage.setItem("file-per-volta", vistaLettura.quanti.value); } catch (e) { /* non importa */ }
+  mostraLettura();
+});
+
+vistaLettura.manda.addEventListener("click", async () => {
+  const gruppo = prossimoGruppo();
+  if (!gruppo.length) return;
+  scriviErroreLettura("");
+  const files = gruppo.flatMap(m => m.foto).map((f, k) => {
+    const tipo = f.blob.type || "image/jpeg";
+    return new File([f.blob], `pagina-${String(k + 1).padStart(3, "0")}.${tipo.split("/")[1].replace("jpeg", "jpg")}`, { type: tipo });
+  });
+  if (!navigator.canShare || !navigator.canShare({ files })) {
+    return scriviErroreLettura("Qui non posso aprire il menu Condividi: tocca «Altri modi» accanto al bambino.");
+  }
+  fotoInviate = { moduli: gruppo.map(m => ({ m, pagine: m.foto.slice() })), totale: files.length };
+  try {
+    await navigator.share({ files });
+  } catch (e) {
+    // Menu chiuso: nessun errore da mostrare (può succedere anche quando il comando ha già finito).
+    if (!e || e.name !== "AbortError") scriviErroreLettura("Non sono riuscito ad aprire il menu. Riprova, o scegli meno file per volta.");
+  }
+});
+
+vistaLettura.incolla.addEventListener("click", async () => {
+  scriviErroreLettura("");
+  const invio = fotoInviate;
+  if (!invio) return scriviErroreLettura("Tocca prima «1. Fai leggere all'iPhone».");
+  let testo = null;
+  try { testo = await navigator.clipboard.readText(); } catch (e) { /* permesso negato */ }
+  if (fotoInviate !== invio) return; // nel frattempo hai scelto altri file
+  if (testo === null) return scriviErroreLettura("Non ho potuto incollare. Riprova e tocca «Incolla» quando l'iPhone lo chiede.");
+  if (!testo.trim()) return scriviErroreLettura("Non c'è testo da incollare: rifai il passo 1 e scegli «Leggi modulo».");
+  if (testiUsati.has(testo) && testiUsati.get(testo) !== invio) {
+    return scriviErroreLettura("Questo è il testo dei moduli di prima. Rifai il passo 1 e scegli «Leggi modulo».");
+  }
+  // Se nel frattempo un modulo è cambiato (pagina aggiunta, letto in un altro modo), l'invio non vale più.
+  if (invio.moduli.some(({ m, pagine }) => !codaModuli.includes(m) || m.stato !== "serve-testo" ||
+      m.foto.length !== pagine.length || m.foto.some((f, i) => f !== pagine[i]))) {
+    fotoInviate = null;
+    return scriviErroreLettura("Le pagine sono cambiate: rifai il passo 1.");
+  }
+  const parti = testo.split("###");
+  if (parti.length !== invio.totale) {
+    if (invio.moduli.length > 1) {
+      if (parti.length === 1) {
+        vistaLettura.aiuto.open = true;
+        return scriviErroreLettura("Le pagine non sono separate: nel Comando Rapido, in «Combina testo», scegli Personalizzato e scrivi ###. Poi rifai il passo 1.");
+      }
+      leggiUnoAllaVolta = true;
+      fotoInviate = null;
+      mostraLettura();
+      return scriviErroreLettura(`Ho mandato ${invio.totale} pagine ma ne ho ricevute ${parti.length}: per non scambiare i bambini non le uso. Rifai il passo 1, adesso un bambino alla volta.`);
+    }
+    // Un bambino solo: nessuno scambio possibile, ma può mancare una pagina.
+    const { m } = invio.moduli[0];
+    if (parti.length > 1) m.avvisiFile.push(`Pagine lette: ${parti.length} su ${invio.totale}. Controlla bene tutte le immagini.`);
+    compilaModulo(m, parti.length > 1 ? parti.map(t => ({ testo: t, suggerito: "" })) : [{ testo, suggerito: m.foto[0].suggerito }]);
+  } else {
+    let k = 0;
+    for (const { m, pagine } of invio.moduli) compilaModulo(m, pagine.map(f => ({ testo: parti[k++], suggerito: f.suggerito })));
+    if (parti.length > 1) {
+      vistaLettura.aiuto.open = false;
+      try { localStorage.setItem("comando-separa", "1"); } catch (e) { /* non importa */ }
+    }
+  }
+  testiUsati.set(testo, invio);
+  fotoInviate = null;
+  mostraCoda();
+  // Un bambino solo: vado subito al controllo.
+  if (codaModuli.length === 1 && codaModuli[0].stato === "da-fare" && codaModuli[0].scelta !== "") apriControllo(0);
+});
+
+// Dal testo delle pagine ai dati. Se non si capisce che modulo è, resta in elenco con la domanda.
+function compilaModulo(m, pagine, tipo = "") {
+  const esito = ModuliPdf.leggiModuli(pagine, tipo);
+  if (esito.errore) {
+    m.dubbio = esito.errore;
+    m.testi = pagine;
+    return false;
+  }
+  m.dati = unisciDati(esito.moduli);
+  m.dubbio = "";
+  m.testi = null; // il testo serve solo a riempire i campi: non resta da nessuna parte
+  m.testoBozza = "";
+  m.stato = "da-fare";
+  m.scelta = "";
+  m.sceltaAMano = false;
+  m.nomeConfermato = "";
+  controllaTipi(m);
+  collegaModulo(m);
+  return true;
+}
+
+// ---------- Pagina "Altri modi": aggiungere pagine, incollare il testo a mano, compilare guardando ----------
 const vistaFoto = {
   visore: document.getElementById("visore-foto"),
   file: document.getElementById("file-pagina"),
   unisci: document.getElementById("tasto-unisci"),
   testo: document.getElementById("testo-foto"),
-  manda: document.getElementById("tasto-manda-foto"),
-  incolla: document.getElementById("tasto-incolla-foto"),
   tipo: document.getElementById("scegli-tipo"),
-  aiuto: document.getElementById("aiuto-comando"),
-  altri: document.getElementById("altri-modi"),
   errore: document.getElementById("errore-testo-foto"),
   leggi: document.getElementById("tasto-leggi-foto"),
   senza: document.getElementById("tasto-senza-testo")
 };
 let fotoInLettura = null; // indice in codaModuli
 let testoInAttesa = null; // testo che aspetta la scelta tra C1 e C2
-// Ultimo testo incollato e il suo modulo (solo in memoria): evita di mettere il testo di un bambino nel modulo di un altro.
-let ultimoIncollato = { testo: "", modulo: null };
 
 function apriFoto(i) {
   fotoInLettura = i;
@@ -1367,13 +1628,9 @@ function preparaPaginaFoto() {
   vistaFoto.visore.replaceChildren(creaVisore(m.foto, false));
   vistaFoto.testo.value = m.testoBozza || "";
   pulisciAvvisiFoto();
-  vistaFoto.altri.open = false;
-  let pronto = false; // il Comando Rapido ha già funzionato almeno una volta
-  try { pronto = localStorage.getItem("comando-pronto") === "1"; } catch (e) { /* non importa */ }
-  vistaFoto.aiuto.open = !pronto;
   const dopo = codaModuli[fotoInLettura + 1];
-  vistaFoto.unisci.hidden = !(dopo && dopo.foto && dopo.stato === "serve-testo" && m.foto.length < 12);
-  vistaFoto.file.disabled = m.foto.length >= 12;
+  vistaFoto.unisci.hidden = !(dopo && dopo.foto && dopo.stato === "serve-testo" && m.foto.length < ModuliPdf.MAX_PAGINE);
+  vistaFoto.file.disabled = m.foto.length >= ModuliPdf.MAX_PAGINE;
   return true;
 }
 
@@ -1395,57 +1652,20 @@ vistaFoto.testo.addEventListener("input", () => {
   pulisciAvvisiFoto();
 });
 
-// 1. Le pagine vanno al Comando Rapido "Leggi modulo", scelto nel foglio di condivisione.
-vistaFoto.manda.addEventListener("click", async () => {
-  const m = codaModuli[fotoInLettura];
-  if (!m || !m.foto) return;
-  pulisciAvvisiFoto();
-  const files = m.foto.map((f, k) => {
-    const tipo = f.blob.type || "image/jpeg";
-    return new File([f.blob], `pagina-${k + 1}.${tipo.split("/")[1].replace("jpeg", "jpg")}`, { type: tipo });
-  });
-  if (!navigator.canShare || !navigator.canShare({ files })) {
-    vistaFoto.altri.open = true;
-    return erroreTestoFoto("Qui non posso aprire il menu Condividi: copia il testo con il Testo Live e poi tocca «Incolla e compila».");
-  }
-  try {
-    await navigator.share({ files });
-  } catch (e) {
-    // Menu chiuso: nessun errore da mostrare (può succedere anche quando il comando ha già finito).
-    if (!e || e.name !== "AbortError") erroreTestoFoto("Non sono riuscito ad aprire il menu. Riprova.");
-  }
-});
-
-// 2. Il testo copiato riempie i campi e si apre subito il controllo.
-vistaFoto.incolla.addEventListener("click", async () => {
-  const m = codaModuli[fotoInLettura];
-  if (!m) return;
-  pulisciAvvisiFoto();
-  let testo = null;
-  try { testo = await navigator.clipboard.readText(); } catch (e) { /* permesso negato */ }
-  if (codaModuli[fotoInLettura] !== m || viste.foto.hidden) return; // nel frattempo è cambiata pagina
-  if (testo === null) return erroreTestoFoto("Non ho potuto incollare. Riprova e tocca «Incolla» quando l'iPhone lo chiede.");
-  if (!testo.trim()) return erroreTestoFoto("Non c'è testo da incollare: tocca prima «Fai leggere all'iPhone».");
-  if (testo === ultimoIncollato.testo && ultimoIncollato.modulo !== m) {
-    return erroreTestoFoto("Questo è il testo del modulo di prima, non di questo. Tocca prima «Fai leggere all'iPhone».");
-  }
-  ultimoIncollato = { testo, modulo: m };
-  compilaDaTesto(testo);
-});
-
 vistaFoto.file.addEventListener("change", () => {
   const m = codaModuli[fotoInLettura];
   const files = [...vistaFoto.file.files].filter(eImmagine);
   vistaFoto.file.value = "";
   if (!m || !m.foto) return;
-  for (const f of files) if (m.foto.length < 12 && f.size <= 40 * 1024 * 1024) m.foto.push(fotoDa(f));
+  for (const f of files) if (m.foto.length < ModuliPdf.MAX_PAGINE && f.size <= 40 * 1024 * 1024) m.foto.push({ ...fotoDa(f), suggerito: "" });
+  if (m.dubbio) { m.dubbio = ""; m.testi = null; }
   preparaPaginaFoto();
 });
 
 vistaFoto.unisci.addEventListener("click", () => {
   const m = codaModuli[fotoInLettura], dopo = codaModuli[fotoInLettura + 1];
   if (!m || !dopo || !dopo.foto || dopo.stato !== "serve-testo") return;
-  const spazio = 12 - m.foto.length;
+  const spazio = ModuliPdf.MAX_PAGINE - m.foto.length;
   m.foto.push(...dopo.foto.slice(0, spazio));
   liberaFoto([{ foto: dopo.foto.slice(spazio) }]);
   if (dopo.testoBozza) m.testoBozza = [m.testoBozza, dopo.testoBozza].filter(Boolean).join("\n\n");
@@ -1457,24 +1677,15 @@ vistaFoto.unisci.addEventListener("click", () => {
 function compilaDaTesto(testo, tipo = "") {
   const m = codaModuli[fotoInLettura];
   if (!m || !m.foto) return;
-  const dati = !tipo && m.dati ? { errore: "tipo" } : ModuliPdf.leggiTesto(testo, tipo);
-  if (dati.errore) {
+  const suggerito = m.foto[0].suggerito || "";
+  if ((!tipo && m.dati) || !compilaModulo(m, [{ testo, suggerito: testo ? suggerito : "" }], tipo)) {
     testoInAttesa = testo;
     vistaFoto.tipo.hidden = false;
     vistaFoto.tipo.scrollIntoView({ block: "center" });
     return;
   }
-  if (testo) {
-    try { localStorage.setItem("comando-pronto", "1"); } catch (e) { /* non importa */ }
-  }
   pulisciAvvisiFoto();
-  m.dati = dati;
-  m.stato = "da-fare";
-  m.scelta = "";
-  m.sceltaAMano = false;
-  m.testoBozza = "";
-  vistaFoto.testo.value = ""; // il testo serve solo a riempire i campi: non resta da nessuna parte
-  collegaModulo(m);
+  vistaFoto.testo.value = "";
   if (m.scelta !== "") moduloDaAprire = m; // bambino trovato: si passa subito al controllo
   indietro();
 }
@@ -1998,7 +2209,7 @@ modulo.addEventListener("submit", async evento => {
   if (daCancellare.length) avvisaCalendario(bambino.nome, daCancellare);
   if (moduloInControllo !== null && codaModuli[moduloInControllo]) {
     const m = codaModuli[moduloInControllo];
-    const k = chiaveNome(m.dati.bambino);
+    const k = chiaveNome(nomeModulo(m));
     if (nuovo && k) schedeCreateOra.set(k, [...(schedeCreateOra.get(k) || []), { scheda: bambino.scheda, tipo: m.dati.tipo }]);
     m.stato = "salvato";
     m.scelta = bambino.scheda;

@@ -294,12 +294,38 @@
     </header>
     <div class="pagina">
       <h1 class="nome-grande">Carica moduli</h1>
-      <p class="nota-dati">Scegli i moduli C1 e C2: PDF compilati al computer, PDF scansionati o foto dei moduli.
-        Puoi sceglierne tanti insieme. L'app legge quello che riesce, trova il bambino e ti fa controllare ogni modulo
-        prima di salvarlo. Tutto resta sul telefono.</p>
+      <p class="nota-dati">Scegli dall'app <b>File</b> i PDF o le foto, anche tutti insieme. Dai a ogni file il nome del bambino
+        (es. «Nicolò Rossi»): l'app trova la scheda e capisce da sola se è un C1, un C2 o tutti e due.</p>
       <label for="file-moduli" class="tasto-grande tasto-file">Scegli PDF o foto</label>
       <input id="file-moduli" class="nascosto" type="file" accept="application/pdf,.pdf,image/*" multiple tabindex="-1">
       <p class="nota-dati">Foto e scansioni: le legge l'iPhone, tu controlli e approvi. Le immagini non vengono salvate.</p>
+      <section id="lettura-iphone" class="lettura-iphone" hidden>
+        <h2 id="titolo-lettura"></h2>
+        <button id="tasto-manda-foto" type="button" class="tasto-grande tasto-passo">1. Fai leggere all'iPhone</button>
+        <p class="nota-dati">Nel menu che si apre scegli <b>Leggi modulo</b>. Solo quello: niente chat o altre app.</p>
+        <button id="tasto-incolla-foto" type="button" class="tasto-grande tasto-passo">2. Incolla e compila</button>
+        <p id="errore-lettura" class="errore-modulo" role="alert" hidden></p>
+        <label class="campo campo-quante">
+          <span>File per volta (se l'iPhone si blocca, scegline meno)</span>
+          <select id="quanti-insieme" class="scelta-bambino">
+            <option value="1">1</option><option value="3">3</option><option value="5">5</option>
+            <option value="10">10</option><option value="100">Tutti</option>
+          </select>
+        </label>
+        <details id="aiuto-comando" class="tendina tendina-foto">
+          <summary>Prima volta: crea il Comando Rapido</summary>
+          <ol class="istruzioni-foto">
+            <li>Apri l'app <b>Comandi Rapidi</b> dell'iPhone e tocca <b>+</b>.</li>
+            <li>Cerca e aggiungi, in quest'ordine: <b>Estrai testo da immagine</b>, <b>Combina testo</b>, <b>Copia negli appunti</b>.</li>
+            <li>In «Combina testo» scegli <b>Personalizzato</b> e scrivi <b>###</b>: serve a tenere separate le pagine.</li>
+            <li>In «Copia negli appunti» apri le opzioni e attiva <b>Solo in locale</b>: il testo resta su questo iPhone.</li>
+            <li>Tocca il nome in alto e chiamalo <b>Leggi modulo</b>.</li>
+            <li>Tocca la <b>i</b> e attiva <b>Mostra nel foglio di condivisione</b>.</li>
+            <li>Nella prima azione l'immagine deve essere <b>Input comando rapido</b>. Poi tocca <b>Fine</b>.</li>
+          </ol>
+          <p>Si fa una volta sola. I nomi possono cambiare un po' secondo la versione dell'iPhone.</p>
+        </details>
+      </section>
       <section id="esito-moduli" class="esito-moduli" aria-live="polite"></section>
       <div class="barra-salva">
         <button id="tasto-controlla-moduli" type="button" class="tasto-grande" hidden>Controlla e salva</button>
@@ -315,32 +341,15 @@
       </div>
     </header>
     <div class="pagina">
-      <h1 class="nome-grande">Leggi il modulo</h1>
-      <button id="tasto-manda-foto" type="button" class="tasto-grande tasto-passo">1. Fai leggere all'iPhone</button>
-      <p class="nota-dati">Nel menu che si apre scegli <b>Leggi modulo</b>. Solo quello: niente chat o altre app.</p>
-      <button id="tasto-incolla-foto" type="button" class="tasto-grande tasto-passo">2. Incolla e compila</button>
-      <p class="nota-dati">Se l'iPhone lo chiede, tocca <b>Incolla</b>. Poi controlli tutto prima di salvare.</p>
+      <h1 class="nome-grande">Altri modi</h1>
       <p id="errore-testo-foto" class="errore-modulo" role="alert" hidden></p>
       <div id="scegli-tipo" class="scegli-tipo" hidden>
         <p>Che modulo è?</p>
         <button type="button" class="tasto-secondario" data-tipo="C1">C1 (scheda sanitaria)</button>
         <button type="button" class="tasto-secondario" data-tipo="C2">C2 (farmaci)</button>
+        <button type="button" class="tasto-secondario" data-tipo="entrambi">Tutti e due</button>
       </div>
-      <details id="aiuto-comando" class="tendina tendina-foto">
-        <summary>Prima volta: crea il Comando Rapido</summary>
-        <ol class="istruzioni-foto">
-          <li>Apri l'app <b>Comandi Rapidi</b> dell'iPhone e tocca <b>+</b>.</li>
-          <li>Cerca e aggiungi, in quest'ordine: <b>Estrai testo da immagine</b>, <b>Combina testo</b>, <b>Copia negli appunti</b>.</li>
-          <li>In «Copia negli appunti» apri le opzioni e attiva <b>Solo in locale</b>: il testo resta su questo iPhone.</li>
-          <li>Tocca il nome in alto e chiamalo <b>Leggi modulo</b>.</li>
-          <li>Tocca la <b>i</b> e attiva <b>Mostra nel foglio di condivisione</b>.</li>
-          <li>Nella prima azione l'immagine deve essere <b>Input comando rapido</b>. Poi tocca <b>Fine</b>.</li>
-        </ol>
-        <p>Si fa una volta sola. I nomi possono cambiare un po' secondo la versione dell'iPhone.</p>
-      </details>
       <div id="visore-foto"></div>
-      <details id="altri-modi" class="tendina tendina-foto">
-        <summary>Altri modi e pagine</summary>
         <div class="tasti-pagine">
           <label for="file-pagina" class="tasto-secondario">Aggiungi una pagina</label>
           <input id="file-pagina" class="nascosto" type="file" accept="image/*" multiple tabindex="-1">
@@ -353,7 +362,6 @@
         </label>
         <button id="tasto-leggi-foto" type="button" class="tasto-secondario tasto-largo">Compila da questo testo</button>
         <button id="tasto-senza-testo" type="button" class="tasto-secondario tasto-largo">Compilo io guardando l'immagine</button>
-      </details>
     </div>
   </main>
 

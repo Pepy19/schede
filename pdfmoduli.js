@@ -284,6 +284,7 @@ const ModuliPdf = (() => {
       return "";
     };
     const campi = new Map();
+    const voci = []; // { nome, tipo, valore, riquadri }: serve a sapere in che pagina sta ogni campo
     const visti = new Set();
     const vistiOggetti = new WeakSet();
     let visite = 0;
@@ -328,6 +329,7 @@ const ModuliPdf = (() => {
         if (widget) testo = widget.AS.n;
       }
       campi.set(nome, { tipo, valore: testo });
+      voci.push({ nome, tipo, valore: testo, riquadri: Array.isArray(figli) && figli.length ? figli.map(k => risolvi(k)) : [d] });
     };
 
     let radici = null;
@@ -345,7 +347,48 @@ const ModuliPdf = (() => {
         if (v && typeof v === "object" && v.T !== undefined && (v.FT || v.V !== undefined)) visita({ r: n }, "", { tipo: undefined, v: undefined }, 0);
       }
     }
-    return campi;
+    // Pagina per pagina: in un PDF che unisce C1 e C2 i campi hanno gli stessi nomi ("cognome e nome", "tel").
+    const pagine = [];
+    for (const p of pagineInOrdine(oggetti, risolvi)) {
+      const note = risolvi(p.Annots);
+      if (!Array.isArray(note)) { pagine.push([]); continue; }
+      const riquadri = new Set();
+      for (const n of note.slice(0, 1000)) {
+        if (++visite > 20000) throw new ErrorePdf("troppo-grande");
+        const w = risolvi(n);
+        if (!w || typeof w !== "object") continue;
+        riquadri.add(w);
+        // Campo rimasto fuori dall'elenco (succede con certi programmi che uniscono i PDF): lo leggo dalla pagina.
+        let su = n, giri = 0;
+        while (giri++ < 20) { const x = risolvi(su); if (x && x.Parent !== undefined && risolvi(x.Parent)) su = x.Parent; else break; }
+        const cima = risolvi(su);
+        if (cima && cima.T !== undefined && !vistiOggetti.has(cima)) visita(su, "", { tipo: undefined, v: undefined }, 0);
+      }
+      pagine.push(riquadri);
+    }
+    const perPagina = pagine.map(riquadri => {
+      const m = new Map();
+      if (riquadri.size) for (const v of voci) if (v.riquadri.some(w => riquadri.has(w))) m.set(v.nome, { tipo: v.tipo, valore: v.valore });
+      return m;
+    });
+    return { campi, perPagina };
+  }
+
+  // Le pagine nell'ordine del documento.
+  function pagineInOrdine(oggetti, risolvi) {
+    const pagine = [], visti = new WeakSet();
+    let visite = 0;
+    const visita = (rif, profondita) => {
+      if (++visite > 20000) throw new ErrorePdf("troppo-grande");
+      const d = risolvi(rif);
+      if (!d || typeof d !== "object" || Array.isArray(d) || visti.has(d) || profondita > 30 || pagine.length >= 200) return;
+      visti.add(d);
+      const figli = risolvi(d.Kids);
+      if (Array.isArray(figli)) figli.slice(0, 500).forEach(k => visita(k, profondita + 1));
+      else pagine.push(d);
+    };
+    for (const { v } of oggetti.values()) if (v && v.Type && v.Type.n === "Catalog" && v.Pages) { visita(v.Pages, 0); break; }
+    return pagine;
   }
 
   class ErrorePdf extends Error {
@@ -596,10 +639,65 @@ const ModuliPdf = (() => {
   }
 
   // Legge un file PDF e restituisce i dati del modulo, oppure { errore }.
+  // Voci che esistono in un modulo solo.
+  const SOLO_C1 = ["primo recapito", "secondo recapito", "34 patologie", "sintomi e gravit", "tessera sanitaria"];
+  const SOLO_C2 = ["farmacorow1", "farmacorow2", "malattia temporanea", "indicazione per lutilizzo", "capo incaricato della", "documentazione ricevuta", "firma del capo incaricato"];
+
+  // Divide i campi tra C1 e C2 guardando in che pagina sono. Le pagine senza voci riconoscibili hanno solo firme.
+  function separaModuli({ campi, perPagina }) {
+    const gruppi = { C1: [], C2: [] };
+    for (const pagina of perPagina) {
+      // Certi programmi aggiungono un pezzo davanti o dietro ai nomi: conta la voce, ovunque sia nel nome.
+      const nomi = [...pagina.keys()].map(chiave);
+      const quante = voci => voci.filter(v => nomi.some(n => n.includes(v))).length;
+      const uno = quante(SOLO_C1), due = quante(SOLO_C2);
+      if (uno !== due) gruppi[uno > due ? "C1" : "C2"].push(pagina);
+    }
+    const trovati = [["C1", "primo recapito"], ["C2", "farmacorow1"]].filter(([tipo]) => gruppi[tipo].length);
+    if (!trovati.length) return [campi];
+    return trovati.map(([tipo, voce]) => {
+      // Il pezzo che certi programmi aggiungono ai nomi (es. "doc1.cognome e nome" oppure "cognome e nome#1").
+      let prime = 0, davanti = "", dietro = "";
+      for (const pagina of gruppi[tipo]) {
+        for (const n of pagina.keys()) {
+          const x = n.toLowerCase().indexOf(voce);
+          if (x < 0) continue;
+          prime++;
+          davanti = n.slice(0, x);
+          dietro = n.slice(x + voce.length);
+        }
+      }
+      if (prime > 1) throw new ErrorePdf("piu-moduli");
+      if (trovati.length === 1 && !davanti && !dietro) return campi;
+      const insieme = new Map();
+      for (const pagina of gruppi[tipo]) {
+        for (const [n, v] of pagina) {
+          let nome = n;
+          if (davanti && nome.startsWith(davanti)) nome = nome.slice(davanti.length);
+          if (dietro && nome.endsWith(dietro)) nome = nome.slice(0, -dietro.length);
+          insieme.set(nome, v);
+        }
+      }
+      return insieme;
+    });
+  }
+
+  // { moduli: [dati, ...] } con un C1, un C2 o tutti e due; oppure { errore, codice }.
   async function leggi(arrayBuffer) {
     try {
       const oggetti = await leggiOggetti(new Uint8Array(arrayBuffer));
-      return interpreta(campiCompilabili(oggetti));
+      const parti = separaModuli(campiCompilabili(oggetti));
+      const moduli = [];
+      let vuoti = 0;
+      for (const p of parti) {
+        try { moduli.push(interpreta(p)); } catch (e) {
+          if (parti.length < 2 || !e || e.codice !== "vuoto") throw e;
+          vuoti++;
+        }
+      }
+      if (!moduli.length) throw new ErrorePdf("vuoto");
+      if (vuoti) moduli[0].avvisi.push(`Nel file c'è anche il modulo ${moduli[0].tipo === "C1" ? "C2" : "C1"}, ma è vuoto.`);
+      return { moduli };
     } catch (e) {
       const MESSAGGI = {
         "non-pdf": "Non è un file PDF.",
@@ -607,6 +705,7 @@ const ModuliPdf = (() => {
         "senza-campi": "Il PDF non ha campi compilati: forse è una scansione o una foto. Inseriscilo a mano.",
         "non-agesci": "Non sembra un modulo C1 o C2 AGESCI.",
         "troppo-grande": "Il PDF contiene troppi dati compressi: non lo leggo.",
+        "piu-moduli": "Contiene i moduli di più bambini: serve un file per ogni bambino.",
         vuoto: "Il modulo è vuoto."
       };
       return { errore: MESSAGGI[e && e.codice] || "Non riesco a leggere questo PDF.", codice: (e && e.codice) || "" };
@@ -617,6 +716,7 @@ const ModuliPdf = (() => {
   // 3. PDF scansionati: le immagini delle pagine (solo da guardare, mai salvate)
   // =====================================================================
 
+  const MAX_PAGINE = 20;
   async function immagini(arrayBuffer) {
     try {
       const oggetti = await leggiOggetti(new Uint8Array(arrayBuffer));
@@ -631,7 +731,7 @@ const ModuliPdf = (() => {
       let visite = 0; // tutto il lavoro conta, anche se il PDF ripete gli stessi pezzi
       const visita = (rif, risorse, profondita) => {
         if (++visite > 20000) throw new ErrorePdf("troppo-grande");
-        if (profondita > 30 || pagine.length >= 20) return;
+        if (profondita > 30 || pagine.length >= 200) return;
         if (rif && rif.r !== undefined) { if (viste.has(rif.r)) return; viste.add(rif.r); }
         const d = risolvi(rif);
         if (!d || typeof d !== "object" || Array.isArray(d)) return;
@@ -672,13 +772,13 @@ const ModuliPdf = (() => {
       };
       const budget = { usati: 0, letti: 0 };
       const risultato = [];
+      let mancanti = 0; // pagine che non riesco a mostrare: vanno dette, non saltate in silenzio
       for (const r of pagine) {
         const o = immagineGrande(r);
-        if (!o) continue;
-        const blob = await immagineInBlob(o, risolvi, budget);
-        if (blob) risultato.push(blob);
+        const blob = o && risultato.length < MAX_PAGINE ? await immagineInBlob(o, risolvi, budget) : null;
+        if (blob) risultato.push(blob); else mancanti++;
       }
-      return risultato.length ? { immagini: risultato } : { errore: "senza-immagini" };
+      return risultato.length ? { immagini: risultato, mancanti } : { errore: "senza-immagini" };
     } catch (e) {
       return { errore: (e && e.codice) || "illeggibile" };
     }
@@ -1008,10 +1108,12 @@ const ModuliPdf = (() => {
     }
     const zona = L.cerca(/parte\s*riservata/);
     const daZona = zona ? zona.fine : 0;
-    const capo = soloNome(L.valoreDopo(L.cerca(/capo\s*incaricato\s*della\s*somministrazione\s*:?\s*(nome)?\s*:?/, daZona), /accetta/));
+    // Se il nome non è scritto, dopo la voce c'è altro testo stampato: non è una persona.
+    const persona = n => (/somministr|assenza|incaric|accetta|sostituto|\bcaso\b|\bnome\b/i.test(n) ? "" : n);
+    const capo = persona(soloNome(L.valoreDopo(L.cerca(/capo\s*incaricato\s*della\s*somministrazione\s*:?\s*(nome)?\s*:?/, daZona), /accetta/)));
     let sostituto = "";
     const voceSost = L.cerca(/sostituto\s*maggiorenne/, daZona);
-    if (voceSost) sostituto = soloNome(L.valoreDopo(L.cerca(/\bnome\b\s*:?/, voceSost.fine, voceSost.fine + 200), /accetta/));
+    if (voceSost) sostituto = persona(soloNome(L.valoreDopo(L.cerca(/\bnome\b\s*:?/, voceSost.fine, voceSost.fine + 200), /accetta/)));
     const incompleta = zona ? L.valoreDopo(L.cerca(/incompleta\s*:/, daZona), null) : "";
 
     const elenco = [];
@@ -1105,5 +1207,74 @@ const ModuliPdf = (() => {
     return risultato;
   }
 
-  return { leggi, immagini, leggiTesto, trovaOrari, leggiData };
+  // Voci stampate che stanno in un modulo solo: bastano poche per riconoscerlo, anche se la lettura ne storpia altre.
+  const VOCI_C1 = [/modul\w*\s*c\s*[1il|](?![a-z0-9])/, /scheda\s*sanitaria/, /recapiti\s*per\s*le/, /primo\s*recapito/, /secondo\s*recapito/,
+    /pediatra\s*\/?\s*medico/, /tessera\s*sanitaria/, /antitetanica/, /allergie\s*\(?\s*farmaci/, /intol+er+anze\s*o/, /esigenze\s*alimentari/,
+    /patologie\s*o\s*condizioni/, /altre\s*informazioni\s*sanitarie/, /encefalite/];
+  const VOCI_C2 = [/modul\w*\s*c\s*[2z](?![a-z0-9])/, /autorizzazione\s*alla\s*somm/, /posologia/, /malattia\s*temporanea/, /farmaco\s*salvavita/,
+    /farmaci\s*da\s*somministrare/, /segnali\s*di\s*allarme/, /documentazione\s*(obbligatoria|ricevuta)/, /auto.?somministrazione/, /farmaci\s*da\s*banco/,
+    /indicazione\s*per\s*l/, /controindicazioni\s*o/, /capo\s*incaricato/, /sostituto\s*maggiorenne/];
+  const senzaAccenti = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const tipoDi = testo => {
+    const n = senzaAccenti(testo);
+    const uno = VOCI_C1.filter(v => v.test(n)).length, due = VOCI_C2.filter(v => v.test(n)).length;
+    return uno > due ? "C1" : due > uno ? "C2" : "";
+  };
+  const PRIMA_PAGINA = /chi\s*firma|modul\w*\s*c\s*[12]\b/;
+  // Posto della pagina nel suo modulo (le pagine possono arrivare in disordine).
+  const postoPagina = testo => {
+    const n = senzaAccenti(testo);
+    if (PRIMA_PAGINA.test(n)) return 0;
+    if (/3\s*[.,]\s*[345]\b|intol+er+anze|patologie\s*o|documentazione\s*obbligatoria|farmaci\s*da\s*banco/.test(n)) return 1;
+    return 2;
+  };
+
+  // Testo tutto di seguito (senza pagine separate): lo taglio dove cambia il modulo.
+  function dividiTesto(testo) {
+    const righe = String(testo || "").replace(/\r\n?/g, "\n").split("\n");
+    const pezzi = [];
+    let inizio = 0, tipo = "", ultima = 0;
+    righe.forEach((r, i) => {
+      const t = tipoDi(r);
+      if (!t) return;
+      if (tipo && t !== tipo) {
+        // Il modulo nuovo comincia dal suo titolo o da "Chi firma", se c'è tra l'ultima voce del vecchio e questa.
+        let taglio = i;
+        for (let k = ultima + 1; k <= i; k++) if (PRIMA_PAGINA.test(senzaAccenti(righe[k]))) { taglio = k; break; }
+        pezzi.push({ tipo, testo: righe.slice(inizio, taglio).join("\n") });
+        inizio = taglio;
+      }
+      tipo = t;
+      ultima = i;
+    });
+    pezzi.push({ tipo, testo: righe.slice(inizio).join("\n") });
+    return pezzi;
+  }
+
+  // pagine: [{ testo, suggerito }] ("suggerito": C1 o C2 dal nome del file, usato solo se il testo non basta).
+  // scelto: "" (lo capisce l'app), "C1", "C2" o "entrambi". Risposta: { moduli } oppure { errore: "tipo" | "piu-moduli" }.
+  function leggiModuli(pagine, scelto = "") {
+    const tutto = pagine.map(p => p.testo).join("\n");
+    if (scelto === "C1" || scelto === "C2") return { moduli: [leggiTesto(tutto, scelto)] };
+    const pezzi = pagine.length > 1
+      ? pagine.map(p => ({ testo: p.testo, tipo: tipoDi(p.testo) || p.suggerito || "" }))
+      : dividiTesto(tutto).map(p => ({ ...p, tipo: p.tipo || (pagine[0] && pagine[0].suggerito) || "" }));
+    // Pagine senza voci riconoscibili (firme, informativa): vanno con la pagina prima, o con la prima riconosciuta.
+    const primo = pezzi.find(p => p.tipo);
+    if (!primo) return scelto === "entrambi" ? { moduli: [leggiTesto(tutto, "C1"), leggiTesto(tutto, "C2")] } : { errore: "tipo" };
+    let corrente = primo.tipo;
+    for (const p of pezzi) { if (p.tipo) corrente = p.tipo; else p.tipo = corrente; }
+    const moduli = [];
+    for (const tipo of ["C1", "C2"]) {
+      const suoi = pezzi.filter(p => p.tipo === tipo);
+      if (!suoi.length) { if (scelto === "entrambi") moduli.push(leggiTesto(tutto, tipo)); continue; }
+      // Due volte "chi firma" nello stesso tipo di modulo: sono i moduli di due bambini.
+      if (suoi.reduce((n, p) => n + (senzaAccenti(p.testo).match(/chi\s*firma/g) || []).length, 0) > 1) return { errore: "piu-moduli" };
+      const inOrdine = suoi.map((p, i) => ({ p, i, posto: postoPagina(p.testo) })).sort((a, b) => a.posto - b.posto || a.i - b.i);
+      moduli.push(leggiTesto(inOrdine.map(x => x.p.testo).join("\n"), tipo));
+    }
+    return { moduli };
+  }
+
+  return { leggi, immagini, leggiTesto, leggiModuli, distanza, trovaOrari, leggiData, MAX_PAGINE };
 })();

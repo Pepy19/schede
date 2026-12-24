@@ -889,6 +889,10 @@ body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
 .istruzioni-foto { margin: 0 0 10px; padding-left: 24px; font-size: 18px; }
 .istruzioni-foto li { margin-bottom: 6px; }
 .tasto-passo { margin: 6px 0 8px; }
+.lettura-iphone { margin: 14px 0; padding: 14px 16px; background: var(--carta); border: 3px solid var(--g); border-radius: 16px; }
+.lettura-iphone h2 { margin: 0 0 6px; font-family: var(--font-titoli); font-size: 23px; }
+.campo-quante { margin: 10px 0 4px; }
+.tasti-tipo { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .tasto-largo { width: 100%; justify-content: center; text-align: center; margin: 4px 0 10px; }
 .tendina-foto { margin: 4px 0 12px; }
 .scegli-tipo { margin: 0 0 14px; padding: 12px 14px; background: var(--carta); border: 3px solid var(--g); border-radius: 14px; }
