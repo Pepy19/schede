@@ -299,8 +299,7 @@
         prima di salvarlo. Tutto resta sul telefono.</p>
       <label for="file-moduli" class="tasto-grande tasto-file">Scegli PDF o foto</label>
       <input id="file-moduli" class="nascosto" type="file" accept="application/pdf,.pdf,image/*" multiple tabindex="-1">
-      <p class="nota-dati">Foto e scansioni: per ognuna copi il testo con il Testo Live dell'iPhone e lo incolli nell'app.
-        Le immagini si vedono solo durante il controllo e non vengono salvate.</p>
+      <p class="nota-dati">Foto e scansioni: le legge l'iPhone, tu controlli e approvi. Le immagini non vengono salvate.</p>
       <section id="esito-moduli" class="esito-moduli" aria-live="polite"></section>
       <div class="barra-salva">
         <button id="tasto-controlla-moduli" type="button" class="tasto-grande" hidden>Controlla e salva</button>
@@ -316,35 +315,45 @@
       </div>
     </header>
     <div class="pagina">
-      <h1 class="nome-grande">Testo del modulo</h1>
+      <h1 class="nome-grande">Leggi il modulo</h1>
+      <button id="tasto-manda-foto" type="button" class="tasto-grande tasto-passo">1. Fai leggere all'iPhone</button>
+      <p class="nota-dati">Nel menu che si apre scegli <b>Leggi modulo</b>. Solo quello: niente chat o altre app.</p>
+      <button id="tasto-incolla-foto" type="button" class="tasto-grande tasto-passo">2. Incolla e compila</button>
+      <p class="nota-dati">Se l'iPhone lo chiede, tocca <b>Incolla</b>. Poi controlli tutto prima di salvare.</p>
+      <p id="errore-testo-foto" class="errore-modulo" role="alert" hidden></p>
+      <div id="scegli-tipo" class="scegli-tipo" hidden>
+        <p>Che modulo è?</p>
+        <button type="button" class="tasto-secondario" data-tipo="C1">C1 (scheda sanitaria)</button>
+        <button type="button" class="tasto-secondario" data-tipo="C2">C2 (farmaci)</button>
+      </div>
+      <details id="aiuto-comando" class="tendina tendina-foto">
+        <summary>Prima volta: crea il Comando Rapido</summary>
+        <ol class="istruzioni-foto">
+          <li>Apri l'app <b>Comandi Rapidi</b> dell'iPhone e tocca <b>+</b>.</li>
+          <li>Cerca e aggiungi, in quest'ordine: <b>Estrai testo da immagine</b>, <b>Combina testo</b>, <b>Copia negli appunti</b>.</li>
+          <li>In «Copia negli appunti» apri le opzioni e attiva <b>Solo in locale</b>: il testo resta su questo iPhone.</li>
+          <li>Tocca il nome in alto e chiamalo <b>Leggi modulo</b>.</li>
+          <li>Tocca la <b>i</b> e attiva <b>Mostra nel foglio di condivisione</b>.</li>
+          <li>Nella prima azione l'immagine deve essere <b>Input comando rapido</b>. Poi tocca <b>Fine</b>.</li>
+        </ol>
+        <p>Si fa una volta sola. I nomi possono cambiare un po' secondo la versione dell'iPhone.</p>
+      </details>
       <div id="visore-foto"></div>
-      <div class="tasti-pagine">
-        <label for="file-pagina" class="tasto-secondario">Aggiungi una pagina</label>
-        <input id="file-pagina" class="nascosto" type="file" accept="image/*" multiple tabindex="-1">
-        <button id="tasto-unisci" type="button" class="tasto-secondario" hidden>Unisci la foto che segue</button>
-      </div>
-      <ol class="istruzioni-foto">
-        <li>Apri la foto nell'app <b>Foto</b>, tocca il simbolo del Testo Live in basso a destra e poi <b>Copia tutto</b>.</li>
-        <li>Torna qui e tocca <b>Incolla</b>. Se il modulo ha più pagine, ripeti per ogni pagina: il testo si aggiunge in fondo.</li>
-      </ol>
-      <p class="nota-dati">Puoi provare anche qui sopra: tieni premuto su una scritta dell'immagine.</p>
-      <fieldset class="scelte scelte-tre">
-        <legend>Che modulo è? Se non lo sai, lo capisce l'app.</legend>
-        <label class="scelta"><input type="radio" name="tipo-foto" value="auto" checked> Non so</label>
-        <label class="scelta"><input type="radio" name="tipo-foto" value="C1"> C1</label>
-        <label class="scelta"><input type="radio" name="tipo-foto" value="C2"> C2</label>
-      </fieldset>
-      <button id="tasto-incolla-foto" type="button" class="tasto-secondario tasto-incolla">Incolla</button>
-      <label class="campo">
-        <span>Testo copiato dalla foto</span>
-        <textarea id="testo-foto" rows="8" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-          placeholder="Incolla qui il testo copiato con il Testo Live"></textarea>
-      </label>
-      <button id="tasto-senza-testo" type="button" class="tasto-secondario">Continua senza testo (compilo io guardando l'immagine)</button>
-      <div class="barra-salva">
-        <p id="errore-testo-foto" class="errore-modulo" role="alert" hidden></p>
-        <button id="tasto-leggi-foto" type="button" class="tasto-grande">Leggi il testo</button>
-      </div>
+      <details id="altri-modi" class="tendina tendina-foto">
+        <summary>Altri modi e pagine</summary>
+        <div class="tasti-pagine">
+          <label for="file-pagina" class="tasto-secondario">Aggiungi una pagina</label>
+          <input id="file-pagina" class="nascosto" type="file" accept="image/*" multiple tabindex="-1">
+          <button id="tasto-unisci" type="button" class="tasto-secondario" hidden>Unisci la foto che segue</button>
+        </div>
+        <label class="campo">
+          <span>Testo del modulo</span>
+          <textarea id="testo-foto" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+            placeholder="Puoi incollare qui il testo copiato con il Testo Live"></textarea>
+        </label>
+        <button id="tasto-leggi-foto" type="button" class="tasto-secondario tasto-largo">Compila da questo testo</button>
+        <button id="tasto-senza-testo" type="button" class="tasto-secondario tasto-largo">Compilo io guardando l'immagine</button>
+      </details>
     </div>
   </main>
 

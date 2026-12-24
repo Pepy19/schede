@@ -663,7 +663,11 @@ function aggiornaVista() {
     document.body.dataset.gruppo = gruppoAttivo;
     mostraCoda();
     mostraVista("carica");
-    if (prossimoDopoRitorno) { prossimoDopoRitorno = false; setTimeout(apriProssimoModulo, 0); }
+    if (moduloDaAprire) {
+      const i = codaModuli.indexOf(moduloDaAprire);
+      moduloDaAprire = null;
+      if (i >= 0) setTimeout(() => apriControllo(i), 0);
+    } else if (prossimoDopoRitorno) { prossimoDopoRitorno = false; setTimeout(apriProssimoModulo, 0); }
   } else if (hash === "#foto" && (!viste.foto.hidden || preparaPaginaFoto())) {
     if (viste.foto.hidden) window.scrollTo(0, 0);
     document.body.dataset.gruppo = gruppoAttivo;
@@ -909,7 +913,8 @@ vistaPiu.crea.addEventListener("click", async () => {
 // ---------- Carica moduli C1 e C2 (PDF compilati al computer, PDF scansionati, foto) ----------
 // Il PDF si legge sul telefono (pdfmoduli.js). Ogni modulo si apre nel modulo "Modifica"
 // già compilato: si controlla con il modulo davanti e si salva. Niente va su internet.
-// Foto e scansioni: si incolla il testo copiato con il Testo Live; l'immagine si vede durante
+// Foto e scansioni: l'app le passa al Comando Rapido "Leggi modulo" (foglio di condivisione), che le
+// legge sul telefono e copia il testo; poi "Incolla e compila". L'immagine si vede durante
 // il controllo e resta solo nella memoria dell'app finché è aperta (mai salvata).
 
 const vistaCarica = {
@@ -923,6 +928,7 @@ const bannerCarica = document.getElementById("banner-carica");
 let codaModuli = [];
 let moduloInControllo = null; // indice in codaModuli del modulo aperto adesso
 let prossimoDopoRitorno = false;
+let moduloDaAprire = null; // modulo appena letto: si apre il controllo appena tornati alla pagina "Carica moduli"
 // Schede create in questo caricamento: nome dal modulo -> numero di scheda.
 // Solo queste si possono usare al posto di "Scheda nuova" (es. il C2 dopo il C1 dello stesso bambino).
 const schedeCreateOra = new Map();
@@ -941,7 +947,7 @@ function collegaModulo(m) {
 }
 
 const eImmagine = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name);
-const fotoDa = blob => ({ url: URL.createObjectURL(blob) });
+const fotoDa = blob => ({ url: URL.createObjectURL(blob), blob });
 function liberaFoto(elenco) {
   for (const m of elenco) for (const f of m.foto || []) URL.revokeObjectURL(f.url);
 }
@@ -953,7 +959,13 @@ vistaCarica.file.addEventListener("change", async () => {
   vistaCarica.inizia.hidden = true;
   vistaCarica.esito.replaceChildren(el("p", { class: "riepilogo-piu" }, `Leggo ${files.length === 1 ? "1 file" : `${files.length} file`}…`));
   const letti = [];
+  // Più foto insieme: di solito sono le pagine dello stesso modulo.
+  const pagine = files.filter(f => eImmagine(f) && f.size <= 40 * 1024 * 1024);
+  const unite = pagine.length > 1 && pagine.length <= 12 &&
+    confirm(`Le ${pagine.length} foto sono pagine dello stesso modulo?\n\nOK = sì, un modulo solo.\nAnnulla = no, ogni foto è un modulo diverso.`);
+  if (unite) letti.push({ nomeFile: pagine[0].name, foto: pagine.map(fotoDa), dati: null, scelta: "", stato: "serve-testo" });
   for (const f of files) {
+    if (unite && pagine.includes(f)) continue;
     if (eImmagine(f)) {
       letti.push(f.size > 40 * 1024 * 1024
         ? { nomeFile: f.name, errore: "Foto troppo grande.", stato: "errore" }
@@ -994,6 +1006,8 @@ vistaCarica.file.addEventListener("change", async () => {
     (gruppo(a) ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
   codaModuli.forEach(collegaModulo);
   mostraCoda();
+  // Un solo modulo in foto: vado subito alla lettura (se la pagina è ancora aperta).
+  if (codaModuli.length === 1 && codaModuli[0].stato === "serve-testo" && location.hash === "#carica") apriFoto(0);
 });
 
 function sceltaBambino(m) {
@@ -1034,7 +1048,7 @@ function mostraCoda() {
     conta("salvato") || conta("saltato")
       ? el("p", { class: "riepilogo-piu" }, `Salvati: ${conta("salvato")}, saltati: ${conta("saltato")}, da fare: ${daFare.length}`) : null,
     senzaTesto
-      ? el("p", { class: "riepilogo-piu errore" }, `Foto e scansioni da leggere: ${senzaTesto}. Per ognuna tocca «Incolla il testo».`) : null,
+      ? el("p", { class: "riepilogo-piu errore" }, `Foto e scansioni da leggere: ${senzaTesto}. Per ognuna tocca «Leggi».`) : null,
     daFare.some(m => m.scelta === "")
       ? el("p", { class: "riepilogo-piu errore" }, "Alcuni moduli non hanno un bambino: sceglilo dall'elenco.") : null,
     el("ul", { class: "lista-piu lista-moduli" }, codaModuli.map((m, i) => {
@@ -1050,7 +1064,7 @@ function mostraCoda() {
           miniatura,
           el("span", { class: "tipo-modulo" }, m.scansione ? "Scansione" : "Foto"),
           el("span", { class: "nome-piu" }, pagine),
-          el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => apriFoto(i) }, "Incolla il testo"));
+          el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => apriFoto(i) }, "Leggi"));
       }
       const collegato = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
       return el("li", { class: `riga-piu riga-modulo ${m.stato}` },
@@ -1321,18 +1335,25 @@ function nascondiFotoControllo() {
   fotoControllo.replaceChildren();
 }
 
-// ---------- Pagina "Testo del modulo": si incolla il testo copiato con il Testo Live ----------
+// ---------- Pagina "Leggi il modulo": 1. legge il Comando Rapido, 2. incolla e compila ----------
 const vistaFoto = {
   visore: document.getElementById("visore-foto"),
   file: document.getElementById("file-pagina"),
   unisci: document.getElementById("tasto-unisci"),
   testo: document.getElementById("testo-foto"),
+  manda: document.getElementById("tasto-manda-foto"),
   incolla: document.getElementById("tasto-incolla-foto"),
+  tipo: document.getElementById("scegli-tipo"),
+  aiuto: document.getElementById("aiuto-comando"),
+  altri: document.getElementById("altri-modi"),
   errore: document.getElementById("errore-testo-foto"),
   leggi: document.getElementById("tasto-leggi-foto"),
   senza: document.getElementById("tasto-senza-testo")
 };
 let fotoInLettura = null; // indice in codaModuli
+let testoInAttesa = null; // testo che aspetta la scelta tra C1 e C2
+// Ultimo testo incollato e il suo modulo (solo in memoria): evita di mettere il testo di un bambino nel modulo di un altro.
+let ultimoIncollato = { testo: "", modulo: null };
 
 function apriFoto(i) {
   fotoInLettura = i;
@@ -1345,9 +1366,11 @@ function preparaPaginaFoto() {
   if (!m || !m.foto) return false;
   vistaFoto.visore.replaceChildren(creaVisore(m.foto, false));
   vistaFoto.testo.value = m.testoBozza || "";
-  const tipo = m.tipoScelto || (m.dati ? m.dati.tipo : "auto");
-  for (const r of viste.foto.querySelectorAll('input[name="tipo-foto"]')) r.checked = r.value === tipo;
-  vistaFoto.errore.hidden = true;
+  pulisciAvvisiFoto();
+  vistaFoto.altri.open = false;
+  let pronto = false; // il Comando Rapido ha già funzionato almeno una volta
+  try { pronto = localStorage.getItem("comando-pronto") === "1"; } catch (e) { /* non importa */ }
+  vistaFoto.aiuto.open = !pronto;
   const dopo = codaModuli[fotoInLettura + 1];
   vistaFoto.unisci.hidden = !(dopo && dopo.foto && dopo.stato === "serve-testo" && m.foto.length < 12);
   vistaFoto.file.disabled = m.foto.length >= 12;
@@ -1357,30 +1380,57 @@ function preparaPaginaFoto() {
 function erroreTestoFoto(testo) {
   vistaFoto.errore.textContent = testo;
   vistaFoto.errore.hidden = false;
+  vistaFoto.errore.scrollIntoView({ block: "center" });
 }
 
-const tipoFotoScelto = () => (viste.foto.querySelector('input[name="tipo-foto"]:checked') || { value: "auto" }).value;
+function pulisciAvvisiFoto() {
+  vistaFoto.errore.hidden = true;
+  vistaFoto.tipo.hidden = true;
+  testoInAttesa = null;
+}
 
 vistaFoto.testo.addEventListener("input", () => {
   const m = codaModuli[fotoInLettura];
   if (m) m.testoBozza = vistaFoto.testo.value;
-  vistaFoto.errore.hidden = true;
+  pulisciAvvisiFoto();
 });
-viste.foto.querySelectorAll('input[name="tipo-foto"]').forEach(r => r.addEventListener("change", () => {
-  const m = codaModuli[fotoInLettura];
-  if (m) m.tipoScelto = tipoFotoScelto();
-  vistaFoto.errore.hidden = true;
-}));
 
-// "Incolla": il testo degli appunti si aggiunge in fondo (una pagina dopo l'altra).
+// 1. Le pagine vanno al Comando Rapido "Leggi modulo", scelto nel foglio di condivisione.
+vistaFoto.manda.addEventListener("click", async () => {
+  const m = codaModuli[fotoInLettura];
+  if (!m || !m.foto) return;
+  pulisciAvvisiFoto();
+  const files = m.foto.map((f, k) => {
+    const tipo = f.blob.type || "image/jpeg";
+    return new File([f.blob], `pagina-${k + 1}.${tipo.split("/")[1].replace("jpeg", "jpg")}`, { type: tipo });
+  });
+  if (!navigator.canShare || !navigator.canShare({ files })) {
+    vistaFoto.altri.open = true;
+    return erroreTestoFoto("Qui non posso aprire il menu Condividi: copia il testo con il Testo Live e poi tocca «Incolla e compila».");
+  }
+  try {
+    await navigator.share({ files });
+  } catch (e) {
+    // Menu chiuso: nessun errore da mostrare (può succedere anche quando il comando ha già finito).
+    if (!e || e.name !== "AbortError") erroreTestoFoto("Non sono riuscito ad aprire il menu. Riprova.");
+  }
+});
+
+// 2. Il testo copiato riempie i campi e si apre subito il controllo.
 vistaFoto.incolla.addEventListener("click", async () => {
-  let testo = "";
-  try { testo = await navigator.clipboard.readText(); } catch (e) { testo = null; }
-  if (testo === null) return erroreTestoFoto("Non riesco a leggere gli appunti: tieni premuto nel riquadro e scegli «Incolla».");
-  if (!testo.trim()) return erroreTestoFoto("Negli appunti non c'è testo. Nell'app Foto usa il Testo Live e «Copia tutto».");
-  const prima = vistaFoto.testo.value.replace(/\s+$/, "");
-  vistaFoto.testo.value = prima ? `${prima}\n\n${testo}` : testo;
-  vistaFoto.testo.dispatchEvent(new Event("input"));
+  const m = codaModuli[fotoInLettura];
+  if (!m) return;
+  pulisciAvvisiFoto();
+  let testo = null;
+  try { testo = await navigator.clipboard.readText(); } catch (e) { /* permesso negato */ }
+  if (codaModuli[fotoInLettura] !== m || viste.foto.hidden) return; // nel frattempo è cambiata pagina
+  if (testo === null) return erroreTestoFoto("Non ho potuto incollare. Riprova e tocca «Incolla» quando l'iPhone lo chiede.");
+  if (!testo.trim()) return erroreTestoFoto("Non c'è testo da incollare: tocca prima «Fai leggere all'iPhone».");
+  if (testo === ultimoIncollato.testo && ultimoIncollato.modulo !== m) {
+    return erroreTestoFoto("Questo è il testo del modulo di prima, non di questo. Tocca prima «Fai leggere all'iPhone».");
+  }
+  ultimoIncollato = { testo, modulo: m };
+  compilaDaTesto(testo);
 });
 
 vistaFoto.file.addEventListener("change", () => {
@@ -1403,15 +1453,21 @@ vistaFoto.unisci.addEventListener("click", () => {
   preparaPaginaFoto();
 });
 
-function leggiFoto(senzaTesto) {
+// Se non si capisce il tipo di modulo (o si sta rileggendo) lo chiede con due tasti.
+function compilaDaTesto(testo, tipo = "") {
   const m = codaModuli[fotoInLettura];
   if (!m || !m.foto) return;
-  const tipo = tipoFotoScelto();
-  const testo = senzaTesto ? "" : vistaFoto.testo.value;
-  if (!senzaTesto && !testo.trim()) return erroreTestoFoto("Il riquadro è vuoto: incolla il testo, oppure tocca «Continua senza testo».");
-  if (senzaTesto && tipo === "auto") return erroreTestoFoto("Senza testo l'app non sa che modulo è: scegli C1 o C2 qui sopra.");
-  const dati = ModuliPdf.leggiTesto(testo, tipo === "auto" ? "" : tipo);
-  if (dati.errore) return erroreTestoFoto("Dal testo non capisco se è un C1 o un C2: sceglilo qui sopra.");
+  const dati = !tipo && m.dati ? { errore: "tipo" } : ModuliPdf.leggiTesto(testo, tipo);
+  if (dati.errore) {
+    testoInAttesa = testo;
+    vistaFoto.tipo.hidden = false;
+    vistaFoto.tipo.scrollIntoView({ block: "center" });
+    return;
+  }
+  if (testo) {
+    try { localStorage.setItem("comando-pronto", "1"); } catch (e) { /* non importa */ }
+  }
+  pulisciAvvisiFoto();
   m.dati = dati;
   m.stato = "da-fare";
   m.scelta = "";
@@ -1419,11 +1475,17 @@ function leggiFoto(senzaTesto) {
   m.testoBozza = "";
   vistaFoto.testo.value = ""; // il testo serve solo a riempire i campi: non resta da nessuna parte
   collegaModulo(m);
-  mostraCoda();
+  if (m.scelta !== "") moduloDaAprire = m; // bambino trovato: si passa subito al controllo
   indietro();
 }
-vistaFoto.leggi.addEventListener("click", () => leggiFoto(false));
-vistaFoto.senza.addEventListener("click", () => leggiFoto(true));
+vistaFoto.tipo.querySelectorAll("[data-tipo]").forEach(t =>
+  t.addEventListener("click", () => { if (testoInAttesa !== null) compilaDaTesto(testoInAttesa, t.dataset.tipo); }));
+vistaFoto.leggi.addEventListener("click", () => {
+  pulisciAvvisiFoto();
+  if (!vistaFoto.testo.value.trim()) return erroreTestoFoto("Il riquadro del testo è vuoto.");
+  compilaDaTesto(vistaFoto.testo.value);
+});
+vistaFoto.senza.addEventListener("click", () => { pulisciAvvisiFoto(); compilaDaTesto(""); });
 
 function saltaModulo() {
   if (moduloInControllo === null) return;

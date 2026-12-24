@@ -888,6 +888,10 @@ body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
 .tasti-pagine { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
 .istruzioni-foto { margin: 0 0 10px; padding-left: 24px; font-size: 18px; }
 .istruzioni-foto li { margin-bottom: 6px; }
-.tasto-incolla { width: 100%; justify-content: center; margin: 4px 0 10px; }
-#tasto-senza-testo { width: 100%; justify-content: center; text-align: center; margin: 4px 0 18px; }
+.tasto-passo { margin: 6px 0 8px; }
+.tasto-largo { width: 100%; justify-content: center; text-align: center; margin: 4px 0 10px; }
+.tendina-foto { margin: 4px 0 12px; }
+.scegli-tipo { margin: 0 0 14px; padding: 12px 14px; background: var(--carta); border: 3px solid var(--g); border-radius: 14px; }
+.scegli-tipo p { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
+.scegli-tipo .tasto-secondario { width: 100%; justify-content: center; margin: 4px 0; }
 .sezione-modulo.da-controllare > h2::after { content: " (da controllare)"; color: #7a4300; font-size: 17px; font-weight: 700; }

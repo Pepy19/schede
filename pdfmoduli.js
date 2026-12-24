@@ -803,15 +803,35 @@ const ModuliPdf = (() => {
 
   // Toglie dal pezzo di testo le parole stampate del modulo (nello stesso ordine, anche se il Testo Live
   // ne ha perse o storpiate alcune). Restano le righe scritte dal genitore.
+  // Alcune parole stampate sono esempi ("es. asma, epilessia…") che il genitore può aver scritto davvero:
+  // una riga fatta solo di queste si toglie solo se sta accanto alle altre parole stampate. Nel dubbio resta.
+  const ESEMPI = new Set("asma epilessia diabete cardiopatie disabilita farmaci alimenti lattice pollini punture insetti".split(" "));
+  function dividiAllergia(testo) {
+    const d = dividiSintomi(testo);
+    if (d.diviso || /chiam|sommin|antistam|adrenalin|autoiniett|cortison|\b11[28]\b|evitar|\bdare\b|usare|avvis|portar/i.test(d.cosaFare)) return d;
+    return { sintomi: d.cosaFare, cosaFare: "" };
+  }
+
   function togliStampato(testo, stampato) {
     const etichetta = stampato.split(/\s+/).map(parolaN).filter(Boolean);
     const righe = testo.split("\n").map(r => r.split(" ").filter(Boolean).map(t => ({ t, n: parolaN(t), via: false })));
     const parole = righe.flat();
     let i = 0;
-    for (const p of etichetta) {
+    for (const [posto, p] of etichetta.entries()) {
       for (let k = i; k < Math.min(parole.length, i + 4); k++) {
-        if (!parole[k].via && parole[k].n && simile(parole[k].n, p)) { parole[k].via = true; i = k + 1; break; }
+        if (!parole[k].via && parole[k].n && simile(parole[k].n, p)) { parole[k].via = true; parole[k].posto = posto; i = k + 1; break; }
       }
+    }
+    const congiunzione = x => ["e", "ed", "di"].includes(x.n);
+    for (const riga of righe) {
+      const p = riga.filter(x => x.n);
+      if (!p.some(x => x.via && ESEMPI.has(etichetta[x.posto])) ||
+          !p.every(x => !x.via || ESEMPI.has(etichetta[x.posto]) || congiunzione(x))) continue;
+      const a = parole.indexOf(p[0]), b = parole.indexOf(p[p.length - 1]);
+      const prima = parole.slice(0, a).filter(x => x.n).pop(), dopo = parole.slice(b + 1).find(x => x.n);
+      const stampata = (prima && prima.via && p[0].via && prima.posto === p[0].posto - 1) ||
+        (dopo && dopo.via && p[p.length - 1].via && dopo.posto === p[p.length - 1].posto + 1);
+      if (!stampata) for (const x of p) x.via = false;
     }
     // Righe "grezze": chi le usa decide se un trattino all'inizio vuol dire "seguito della riga sopra".
     return righe.map(r => r.filter(x => !x.via).map(x => x.t).join(" ").trim()).filter(r => /[\p{L}\d]/u.test(r));
@@ -931,14 +951,14 @@ const ModuliPdf = (() => {
         for (let k = 0; k < righe.length && elenco.length < 10; k++) {
           const r = righe[k];
           if (corta(r) && k + 1 < righe.length && !corta(righe[k + 1])) {
-            const d = dividiSintomi(righe[k + 1]);
+            const d = dividiAllergia(righe[k + 1]);
             elenco.push({ cosa: pulisciValore(r), sintomi: d.sintomi, cosaFare: d.cosaFare });
             k++;
             continue;
           }
           const m = r.match(separatore);
           if (m && m.index > 0) {
-            const d = dividiSintomi(r.slice(m.index + m[0].length));
+            const d = dividiAllergia(r.slice(m.index + m[0].length));
             elenco.push({ cosa: pulisciValore(r.slice(0, m.index)), sintomi: d.sintomi, cosaFare: d.cosaFare });
           } else elenco.push({ cosa: pulisciValore(r), sintomi: "", cosaFare: "" });
         }
