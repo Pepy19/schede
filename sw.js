@@ -3,9 +3,11 @@
 // Ad ogni aggiornamento dell'app cambiare VERSIONE: alla riapertura successiva l'app si aggiorna.
 "use strict";
 
-const VERSIONE = "schede-v28";
+const VERSIONE = "schede-v29";
 // File temporaneo del promemoria per il Calendario: lo prepara l'app, resta solo sul telefono.
 const CACHE_PROMEMORIA = "promemoria";
+// I file grandi del lettore: li scarica app.js una volta sola, non a ogni aggiornamento.
+const CACHE_LETTORE = "lettore-1";
 const FILE = [
   "./",
   "index.html",
@@ -13,6 +15,12 @@ const FILE = [
   "archivio.js",
   "pdfmoduli.js",
   "app.js",
+  "lettore/lavoro.js",
+  "lettore/motore.js",
+  "lettore/moduli.js",
+  "lettore/lettere.json",
+  "lettore/ort.wasm.min.js",
+  "lettore/ort-wasm-simd-threaded.mjs",
   "manifest.webmanifest",
   "icone/icona.svg",
   "icone/icona-180.png",
@@ -31,7 +39,7 @@ self.addEventListener("install", evento => {
 self.addEventListener("activate", evento => {
   evento.waitUntil(
     caches.keys()
-      .then(nomi => Promise.all(nomi.filter(n => n !== VERSIONE && n !== CACHE_PROMEMORIA).map(n => caches.delete(n))))
+      .then(nomi => Promise.all(nomi.filter(n => n !== VERSIONE && n !== CACHE_PROMEMORIA && n !== CACHE_LETTORE).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });

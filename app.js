@@ -913,9 +913,8 @@ vistaPiu.crea.addEventListener("click", async () => {
 // ---------- Carica moduli C1 e C2 (PDF compilati al computer, PDF scansionati, foto) ----------
 // Il PDF si legge sul telefono (pdfmoduli.js). Ogni modulo si apre nel modulo "Modifica"
 // già compilato: si controlla con il modulo davanti e si salva. Niente va su internet.
-// Foto e scansioni: l'app le passa al Comando Rapido "Leggi modulo" (foglio di condivisione), che le
-// legge sul telefono e copia il testo; poi "Incolla e compila". L'immagine si vede durante
-// il controllo e resta solo nella memoria dell'app finché è aperta (mai salvata).
+// Foto e scansioni: le legge il lettore dell'app (cartella "lettore"), sul telefono: testo scritto a mano e caselle.
+// L'immagine si vede durante il controllo e resta solo nella memoria dell'app finché è aperta (mai salvata).
 
 const vistaCarica = {
   file: document.getElementById("file-moduli"),
@@ -991,7 +990,7 @@ function unisciDati(parti) {
     parti, tipo: parti.map(p => p.tipo).join(" + "), daTesto: Boolean(parti[0].daTesto),
     bambino: (parti.find(p => p.bambino) || { bambino: "" }).bambino,
     genitori: ((c1 && c1.genitori.length ? c1 : parti.find(p => p.genitori.length)) || parti[0]).genitori,
-    avvisi: tutti("avvisi"), presi: tutti("presi")
+    daFoto: parti.some(p => p.daFoto), avvisi: tutti("avvisi"), presi: tutti("presi")
   };
 }
 
@@ -1076,8 +1075,6 @@ vistaCarica.file.addEventListener("change", async () => {
   schedeCreateOra.clear();
   liberaFoto(codaModuli);
   const gruppo = m => (m.errore ? 2 : m.foto ? 1 : 0);
-  fotoInviate = null;
-  leggiUnoAllaVolta = false;
   scriviErroreLettura("");
   codaModuli = letti.sort((a, b) =>
     gruppo(a) - gruppo(b) ||
@@ -1085,6 +1082,7 @@ vistaCarica.file.addEventListener("change", async () => {
     (gruppo(a) ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
   codaModuli.forEach(collegaModulo);
   mostraCoda();
+  leggiFoto();
 });
 
 // "NicolòRossiC1" e "NicolòRossiC2": stesso bambino, una voce sola nell'elenco.
@@ -1182,8 +1180,9 @@ function mostraCoda() {
           miniatura,
           el("span", { class: "nome-piu" }, `${m.nome.parole.join(" ") || (m.scansione ? "Scansione" : "Foto")} (${pagine})`),
           m.dubbio ? el("span", { class: "stato-riga errore" }, m.dubbio === "tipo" ? "Non capisco che modulo è:"
-            : "Sembrano i moduli di più bambini: serve un file per ogni bambino. Se invece è uno solo, dimmi che cos'è:") : null,
-          m.dubbio ? el("div", { class: "tasti-tipo" }, [["C1", "C1"], ["C2", "C2"], ["entrambi", "Tutti e due"]].map(([t, nome]) =>
+            : "Sembrano i moduli di più bambini: serve un file per ogni bambino." + (m.testi ? " Se invece è uno solo, dimmi che cos'è:" : "")) : null,
+          !m.dubbio ? el("span", { class: m.nonLetto ? "stato-riga errore" : "stato-riga saltata" }, m.nonLetto ? "Non letto" : "In attesa di lettura") : null,
+          m.dubbio && m.testi ? el("div", { class: "tasti-tipo" }, [["C1", "C1"], ["C2", "C2"], ["entrambi", "Tutti e due"]].map(([t, nome]) =>
             el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => { compilaModulo(m, m.testi, t); mostraCoda(); } }, nome))) : null,
           el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Altri modi"));
       }
@@ -1194,7 +1193,7 @@ function mostraCoda() {
         el("span", { class: "nome-piu" }, nomeModulo(m) || (m.foto ? "Nome non trovato nel testo" : "Nome mancante nel modulo")),
         m.manca && m.stato === "da-fare" ? el("span", { class: "stato-riga errore" }, m.manca) : null,
         m.foto && m.stato === "da-fare"
-          ? el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Rileggi il testo") : null,
+          ? el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Altri modi") : null,
         m.stato === "salvato" ? el("span", { class: "stato-riga fatto" }, "Salvato") : null,
         m.stato === "saltato" ? el("span", { class: "stato-riga saltata" }, "Saltato") : null,
         m.stato === "da-fare" ? sceltaBambino(m)
@@ -1274,7 +1273,14 @@ function applicaTesto(b, d, avvisi) {
   };
   metti("mamma", primo, "Mamma");
   metti("papa", secondo, "Papà");
+  // "Nessuna" barrato sul modulo: vale solo se nella scheda non c'è già qualcosa.
+  const soloSeVuota = (vecchia, nuova, titolo) => {
+    if (!vecchia || vecchia.stato === "non_compilato" || vecchia.stato === "nessuna") return { ...nuova };
+    avvisi.push(`${titolo}: sul modulo è barrato che non ce ne sono, ma nella scheda c'è già qualcosa e l'ho lasciato. Controlla.`);
+    return vecchia;
+  };
   const unisciTesto = (vecchia, nuova, titolo) => {
+    if (nuova && nuova.stato === "nessuna") return soloSeVuota(vecchia, nuova, titolo);
     if (!nuova || nuova.stato !== "si") return vecchia;
     if (vecchia && vecchia.stato === "si" && vecchia.testo) {
       if (semplifica(vecchia.testo).includes(semplifica(nuova.testo))) return vecchia;
@@ -1284,6 +1290,7 @@ function applicaTesto(b, d, avvisi) {
     return { ...nuova };
   };
   const unisciElenco = (vecchia, nuova, campo, titolo) => {
+    if (nuova && nuova.stato === "nessuna") return soloSeVuota(vecchia, nuova, titolo);
     if (!nuova || nuova.stato !== "si" || !nuova.elenco.length) return vecchia;
     if (vecchia && vecchia.stato === "si" && Array.isArray(vecchia.elenco) && vecchia.elenco.length) {
       const gia = new Set(vecchia.elenco.map(x => semplifica(x[campo])));
@@ -1299,9 +1306,9 @@ function applicaTesto(b, d, avvisi) {
     b.patologie = unisciTesto(b.patologie, d.patologie, "Patologie");
   } else {
     b.farmaci = unisciElenco(b.farmaci, d.farmaci, "nome", "Farmaci");
-    if (d.daBanco && d.daBanco.elenco.length) {
+    if (d.daBanco && (d.daBanco.elenco.length || d.daBanco.stato !== "non_compilato")) {
       if (!b.daBanco || b.daBanco.stato === "non_compilato") b.daBanco = copia(d.daBanco);
-      else avvisi.push("Farmaci da banco: nel testo c'è qualcosa, ma la scheda era già compilata e l'ho lasciata com'era. Controlla.");
+      else avvisi.push("Farmaci da banco: nel modulo c'è qualcosa, ma la scheda era già compilata e l'ho lasciata com'era. Controlla.");
     }
   }
 }
@@ -1359,11 +1366,13 @@ function mostraBannerCarica(m, vecchio, avvisiInPiu = []) {
   const origine = m.foto ? (m.scansione ? " scansionato" : " da foto") : "";
   const parti = [
     el("h2", null, `${d.parti.length > 1 ? "Moduli" : "Modulo"} ${d.tipo}${origine} (${letti.indexOf(m) + 1} di ${letti.length})`),
-    el("p", null, `${d.daTesto ? "Nel testo" : "Nel PDF"}: ${d.bambino || "nome mancante"}.`),
+    el("p", null, `${d.daFoto ? "Nel modulo leggo" : d.daTesto ? "Nel testo" : "Nel PDF"}: ${d.bambino || "nome mancante"}.`),
     el("p", { class: "forte" }, vecchio
       ? `Salvo sulla scheda di ${vecchio.cognome} ${vecchio.nome} (${NOME_GRUPPO[vecchio.gruppo]}, ${vecchio.extra ? "Extra" : NOME_ANNO[vecchio.anno]}).`
       : "Scheda nuova: scegli l'anno qui sotto."),
-    el("p", null, d.daTesto
+    el("p", null, d.daFoto
+      ? "Ho letto io la scrittura e le caselle: posso sbagliare. Le parti da controllare sono evidenziate."
+      : d.daTesto
       ? (d.presi.length ? `Dal testo ho preso: ${d.presi.join(", ")}. Il resto della scheda non l'ho toccato.`
         : "Dal testo non ho preso niente: compila guardando l'immagine.")
       : d.parti.map(p => (p.tipo === "C1"
@@ -1410,10 +1419,10 @@ function evidenziaParte(d, m, vecchio) {
     if (!vecchio && nomeModulo(m)) { segna(modulo.elements.nome.closest(".campo")); segna(modulo.elements.cognome.closest(".campo")); }
     if (d.genitori.some(g => g.telefono)) { segna(modulo.elements.mamma.closest(".campo")); segna(modulo.elements.papa.closest(".campo")); }
     if (d.tipo === "C1") {
-      for (const k of ["allergie", "intolleranze", "patologie"]) if (d[k] && d[k].stato === "si") segna(sezioneDi(k));
+      for (const k of ["allergie", "intolleranze", "patologie"]) if (d[k] && (d[k].stato === "si" || d[k].stato === "nessuna")) segna(sezioneDi(k));
     } else {
-      if (d.farmaci && d.farmaci.stato === "si") segna(sezioneDi("farmaci"));
-      if (d.daBanco && d.daBanco.elenco.length) segna(sezioneDi("dabanco"));
+      if (d.farmaci && (d.farmaci.stato === "si" || d.farmaci.stato === "nessuna")) segna(sezioneDi("farmaci"));
+      if (d.daBanco && (d.daBanco.elenco.length || d.daBanco.stato !== "non_compilato")) segna(sezioneDi("dabanco"));
     }
     return;
   }
@@ -1480,129 +1489,185 @@ function nascondiFotoControllo() {
   fotoControllo.replaceChildren();
 }
 
-// ---------- Lettura con l'iPhone, a gruppi: 1. legge il Comando Rapido, 2. incolla e compila ----------
-// L'app manda le pagine di più bambini insieme; il comando risponde con il testo di ogni pagina, separato da ###.
-// Le pagine lette devono essere tante quante quelle mandate, se no il testo di un bambino finirebbe a un altro.
+// ---------- Il lettore: legge foto e scansioni sul telefono, da solo (cartella "lettore") ----------
+// Una pagina per volta, in un lavoro a parte. Quando un bambino è letto, il modulo è pronto da controllare.
+const FILE_LETTORE = { "lettore/ort-wasm-simd-threaded.wasm": 14848852, "lettore/trova.onnx": 4826518, "lettore/leggi.onnx": 8042023 };
+const CACHE_LETTORE = "lettore-1"; // la stessa di sw.js: non si riscarica a ogni aggiornamento dell'app
 const vistaLettura = {
   zona: document.getElementById("lettura-iphone"),
   titolo: document.getElementById("titolo-lettura"),
-  manda: document.getElementById("tasto-manda-foto"),
-  incolla: document.getElementById("tasto-incolla-foto"),
-  errore: document.getElementById("errore-lettura"),
-  quanti: document.getElementById("quanti-insieme"),
-  aiuto: document.getElementById("aiuto-comando")
+  stato: document.getElementById("stato-lettura"),
+  barra: document.getElementById("barra-lettura"),
+  riprova: document.getElementById("tasto-riprova-lettura"),
+  errore: document.getElementById("errore-lettura")
 };
-let fotoInviate = null; // { moduli: [{ m, pagine }], totale } dell'ultimo invio
-let leggiUnoAllaVolta = false; // dopo una lettura che non torna
-const testiUsati = new Map(); // testo incollato -> file a cui apparteneva (solo in memoria)
-try { vistaLettura.quanti.value = localStorage.getItem("file-per-volta") || "3"; } catch (e) { /* non importa */ }
-if (!vistaLettura.quanti.value) vistaLettura.quanti.value = "3";
-let comandoPronto = false; // il Comando Rapido ha già funzionato almeno una volta
-try { comandoPronto = localStorage.getItem("comando-separa") === "1"; } catch (e) { /* non importa */ }
-vistaLettura.aiuto.open = !comandoPronto;
+const lettore = { lavoro: null, pagine: 0, scarico: null, leggendo: false, giro: 0 };
 
-const daLeggere = () => codaModuli.filter(m => m.stato === "serve-testo" && !m.dubbio);
-const prossimoGruppo = () => daLeggere().slice(0, leggiUnoAllaVolta ? 1 : Number(vistaLettura.quanti.value) || 1);
+const daLeggere = () => codaModuli.filter(m => m.stato === "serve-testo" && !m.dubbio && !m.nonLetto);
+
+// Scarica una volta sola i file grandi del lettore (circa 28 MB) e li tiene sul telefono.
+function scaricaLettore(avanza = () => {}) {
+  if (!("serviceWorker" in navigator) || !window.caches || inLocale) return Promise.resolve();
+  if (!lettore.scarico) {
+    lettore.scarico = (async () => {
+      const cache = await caches.open(CACHE_LETTORE);
+      for (const [nome, peso] of Object.entries(FILE_LETTORE)) {
+        if (await cache.match(nome)) continue;
+        lettore.avanza();
+        const r = await fetch(nome, { cache: "no-cache" });
+        if (!r.ok) throw new Error("scarico");
+        const contenuto = await r.arrayBuffer();
+        if (contenuto.byteLength !== peso) throw new Error("scarico");
+        await cache.put(nome, new Response(contenuto, { headers: { "Content-Type": nome.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } }));
+      }
+    })().catch(e => { lettore.scarico = null; throw e; });
+  }
+  lettore.avanza = avanza;
+  return lettore.scarico;
+}
+lettore.avanza = () => {};
+
+function chiudiLettore() {
+  if (lettore.lavoro) lettore.lavoro.terminate();
+  lettore.lavoro = null;
+  lettore.pagine = 0;
+}
+
+function chiediAlLettore(dati) {
+  // Ogni tanto si ricomincia da capo: così la memoria del telefono si libera.
+  if (lettore.pagine >= 8) chiudiLettore();
+  if (!lettore.lavoro) lettore.lavoro = new Worker("lettore/lavoro.js");
+  const lavoro = lettore.lavoro, id = ++lettore.giro;
+  lettore.pagine++;
+  return new Promise((si, no) => {
+    const fine = (f, v) => { clearTimeout(tempo); lavoro.onmessage = lavoro.onerror = null; f(v); };
+    const tempo = setTimeout(() => { chiudiLettore(); fine(no, new Error("tempo")); }, 150 * 1000);
+    lavoro.onmessage = ({ data }) => {
+      if (data.guasto) { chiudiLettore(); fine(no, new Error("guasto")); }
+      else if (data.id === id) { if (data.errore) fine(no, new Error(data.errore)); else fine(si, data.esito); }
+    };
+    lavoro.onerror = () => { chiudiLettore(); fine(no, new Error("guasto")); };
+    lavoro.postMessage({ id, w: dati.width, h: dati.height, d: dati.data.buffer }, [dati.data.buffer]);
+  });
+}
+
+// I punti dell'immagine, già diritta come la mostra il telefono e non più grande di quanto serve.
+async function puntiImmagine(foto) {
+  const img = new Image();
+  img.src = foto.url;
+  await img.decode();
+  const scala = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const tela = document.createElement("canvas");
+  tela.width = Math.max(1, Math.round(img.naturalWidth * scala));
+  tela.height = Math.max(1, Math.round(img.naturalHeight * scala));
+  const penna = tela.getContext("2d", { willReadFrequently: true });
+  penna.fillStyle = "#fff";
+  penna.fillRect(0, 0, tela.width, tela.height);
+  penna.imageSmoothingQuality = "high";
+  penna.drawImage(img, 0, 0, tela.width, tela.height);
+  const dati = penna.getImageData(0, 0, tela.width, tela.height);
+  tela.width = tela.height = 0; // libera subito la memoria
+  return dati;
+}
 
 function mostraLettura() {
-  const restano = daLeggere(), gruppo = prossimoGruppo();
-  vistaLettura.zona.hidden = !restano.length;
-  if (!restano.length) return;
-  const pagine = gruppo.reduce((n, m) => n + m.foto.length, 0);
-  vistaLettura.titolo.textContent = `Da leggere: ${restano.length === 1 ? "1 bambino" : `${restano.length} bambini`}`;
-  vistaLettura.manda.textContent = `1. Fai leggere all'iPhone (${gruppo.length === restano.length ? "" : `${gruppo.length} di ${restano.length}, `}${pagine === 1 ? "1 pagina" : `${pagine} pagine`})`;
+  vistaLettura.zona.hidden = !lettore.leggendo && vistaLettura.errore.hidden;
+  vistaLettura.riprova.hidden = lettore.leggendo || !codaModuli.some(m => m.nonLetto && m.stato === "serve-testo");
 }
 
 function scriviErroreLettura(testo) {
   vistaLettura.errore.textContent = testo;
   vistaLettura.errore.hidden = !testo;
-  if (testo) vistaLettura.errore.scrollIntoView({ block: "center" });
+  mostraLettura();
 }
 
-vistaLettura.quanti.addEventListener("change", () => {
-  leggiUnoAllaVolta = false;
-  try { localStorage.setItem("file-per-volta", vistaLettura.quanti.value); } catch (e) { /* non importa */ }
-  mostraLettura();
-});
+// Aggiorna l'elenco, ma non mentre stai scegliendo un bambino dalla tendina.
+function aggiornaCoda() {
+  const a = document.activeElement;
+  if (a && a.tagName === "SELECT" && vistaCarica.esito.contains(a)) {
+    a.addEventListener("blur", () => setTimeout(mostraCoda, 0), { once: true });
+    mostraLettura();
+  } else mostraCoda();
+}
 
-vistaLettura.manda.addEventListener("click", async () => {
-  const gruppo = prossimoGruppo();
-  if (!gruppo.length) return;
+async function leggiFoto() {
+  if (lettore.leggendo || !daLeggere().length) return;
+  lettore.leggendo = true;
   scriviErroreLettura("");
-  const files = gruppo.flatMap(m => m.foto).map((f, k) => {
-    const tipo = f.blob.type || "image/jpeg";
-    return new File([f.blob], `pagina-${String(k + 1).padStart(3, "0")}.${tipo.split("/")[1].replace("jpeg", "jpg")}`, { type: tipo });
-  });
-  if (!navigator.canShare || !navigator.canShare({ files })) {
-    return scriviErroreLettura("Qui non posso aprire il menu Condividi: tocca «Altri modi» accanto al bambino.");
-  }
-  fotoInviate = { moduli: gruppo.map(m => ({ m, pagine: m.foto.slice() })), totale: files.length,
-    firma: gruppo.flatMap(m => m.foto.map(f => `${m.nomeFile}/${f.blob.size}`)).join("|") };
+  let sveglio = null, fatte = 0;
+  const tieniSveglio = async () => {
+    try { if (navigator.wakeLock && !document.hidden) sveglio = await navigator.wakeLock.request("screen"); } catch (e) { /* non importa */ }
+  };
+  const tornato = () => { if (!document.hidden) tieniSveglio(); };
+  document.addEventListener("visibilitychange", tornato);
+  tieniSveglio();
+  const scrivi = (titolo, stato) => {
+    vistaLettura.titolo.textContent = titolo;
+    vistaLettura.stato.textContent = stato;
+    const restano = daLeggere().reduce((n, m) => n + m.foto.length, 0);
+    vistaLettura.barra.max = Math.max(1, fatte + restano);
+    vistaLettura.barra.value = fatte;
+  };
   try {
-    await navigator.share({ files });
-  } catch (e) {
-    // Menu chiuso: nessun errore da mostrare (può succedere anche quando il comando ha già finito).
-    if (!e || e.name !== "AbortError") scriviErroreLettura("Non sono riuscito ad aprire il menu. Riprova, o scegli meno file per volta.");
-  }
-});
-
-vistaLettura.incolla.addEventListener("click", async () => {
-  scriviErroreLettura("");
-  const invio = fotoInviate;
-  if (!invio) return scriviErroreLettura("Tocca prima «1. Fai leggere all'iPhone».");
-  let testo = null;
-  try { testo = await navigator.clipboard.readText(); } catch (e) { /* permesso negato */ }
-  if (fotoInviate !== invio) return; // nel frattempo hai scelto altri file
-  if (testo === null) return scriviErroreLettura("Non ho potuto incollare. Riprova e tocca «Incolla» quando l'iPhone lo chiede.");
-  if (!testo.trim()) return scriviErroreLettura("Non c'è testo da incollare: rifai il passo 1 e scegli «Leggi modulo».");
-  if (testiUsati.has(testo) && testiUsati.get(testo) !== invio.firma) {
-    return scriviErroreLettura("Questo è il testo dei moduli di prima. Rifai il passo 1 e scegli «Leggi modulo».");
-  }
-  // Lo segno subito, anche se poi lo rifiuto: un testo di più bambini non deve finire a uno solo.
-  testiUsati.set(testo, invio.firma);
-  // Se nel frattempo un modulo è cambiato (pagina aggiunta, letto in un altro modo), l'invio non vale più.
-  if (invio.moduli.some(({ m, pagine }) => !codaModuli.includes(m) || m.stato !== "serve-testo" ||
-      m.foto.length !== pagine.length || m.foto.some((f, i) => f !== pagine[i]))) {
-    fotoInviate = null;
-    return scriviErroreLettura("Le pagine sono cambiate: rifai il passo 1.");
-  }
-  const parti = testo.split("###");
-  if (parti.length !== invio.totale) {
-    if (invio.moduli.length > 1) {
-      if (parti.length === 1) {
-        vistaLettura.aiuto.open = true;
-        return scriviErroreLettura("Le pagine non sono separate: nel Comando Rapido, in «Combina testo», scegli Personalizzato e scrivi ###. Poi rifai il passo 1.");
+    scrivi("Preparo il lettore…", "Ci vuole qualche secondo.");
+    mostraLettura();
+    await scaricaLettore(() => scrivi("Scarico il lettore…", "Solo la prima volta: circa 28 MB. Poi funziona anche senza internet."));
+    let m;
+    while ((m = daLeggere()[0])) {
+      const foto = m.foto.slice(), esiti = [];
+      let guasto = false;
+      for (let i = 0; i < foto.length && codaModuli.includes(m) && m.stato === "serve-testo"; i++) {
+        const quanti = daLeggere().length;
+        scrivi(quanti === 1 ? "Leggo i moduli…" : `Leggo i moduli: ne restano ${quanti}`,
+          `${m.nome.parole.join(" ") || "Foto"}: pagina ${i + 1} di ${foto.length}. Tieni l'app aperta.`);
+        let esito = null;
+        for (let prova = 0; prova < 2 && !esito; prova++) {
+          try { esito = await chiediAlLettore(await puntiImmagine(foto[i])); }
+          catch (e) { chiudiLettore(); }
+        }
+        if (!esito) guasto = true;
+        esiti.push(esito || { pagina: "", testo: "" });
+        // La barra avanza anche dentro un bambino con tante pagine.
+        vistaLettura.barra.value = fatte + i + 1;
       }
-      leggiUnoAllaVolta = true;
-      fotoInviate = null;
-      mostraLettura();
-      return scriviErroreLettura(`Ho mandato ${invio.totale} pagine ma ne ho ricevute ${parti.length}: per non scambiare i bambini non le uso. Rifai il passo 1, adesso un bambino alla volta.`);
+      fatte += foto.length;
+      if (!codaModuli.includes(m) || m.stato !== "serve-testo") continue;
+      // Nel frattempo hai aggiunto o unito pagine: si rilegge tutto.
+      if (m.foto.length !== foto.length || m.foto.some((f, i) => f !== foto[i])) continue;
+      if (guasto && !esiti.some(e => e.pagina)) m.nonLetto = true;
+      else if (esiti.some(e => e.pagina)) usaDati(m, ModuliPdf.daPagine(esiti), null);
+      // Nessuna pagina riconosciuta (un altro modulo, una foto tagliata): si prova con il solo testo.
+      else compilaModulo(m, esiti.map((e, i) => ({ testo: e.testo || "", suggerito: foto[i].suggerito })));
+      aggiornaCoda();
     }
-    // Un bambino solo: può mancare una pagina (per esempio bianca), ma non essercene in più.
-    const { m } = invio.moduli[0];
-    if (parti.length > invio.totale) {
-      fotoInviate = null;
-      return scriviErroreLettura(`Ho mandato ${invio.totale} pagine ma ne ho ricevute ${parti.length}: questo testo non è di questi file. Rifai il passo 1.`);
-    }
-    if (parti.length > 1) m.avvisiFile.push(`Pagine lette: ${parti.length} su ${invio.totale}. Controlla bene tutte le immagini.`);
-    compilaModulo(m, parti.length > 1 ? parti.map(t => ({ testo: t, suggerito: "" })) : [{ testo, suggerito: m.foto[0].suggerito }]);
-  } else {
-    let k = 0;
-    for (const { m, pagine } of invio.moduli) compilaModulo(m, pagine.map(f => ({ testo: parti[k++], suggerito: f.suggerito })));
-    if (parti.length > 1) {
-      vistaLettura.aiuto.open = false;
-      try { localStorage.setItem("comando-separa", "1"); } catch (e) { /* non importa */ }
-    }
+  } catch (e) {
+    for (const m of daLeggere()) m.nonLetto = true;
+    scriviErroreLettura("Non ho potuto scaricare il lettore. Collegati a internet e tocca «Riprova»: serve solo la prima volta.");
+  } finally {
+    lettore.leggendo = false;
+    chiudiLettore();
+    document.removeEventListener("visibilitychange", tornato);
+    if (sveglio) sveglio.release().catch(() => { /* non importa */ });
   }
-  fotoInviate = null;
-  mostraCoda();
+  if (vistaLettura.errore.hidden && codaModuli.some(m => m.nonLetto && m.stato === "serve-testo")) {
+    scriviErroreLettura("Qualche modulo non l'ho letto. Tocca «Riprova», oppure «Altri modi» accanto al bambino.");
+  }
+  aggiornaCoda();
   // Un bambino solo: vado subito al controllo.
-  if (codaModuli.length === 1 && codaModuli[0].stato === "da-fare" && codaModuli[0].scelta !== "") apriControllo(0);
+  if (!viste.carica.hidden && codaModuli.length === 1 && codaModuli[0].stato === "da-fare" && codaModuli[0].scelta !== "") apriControllo(0);
+}
+
+vistaLettura.riprova.addEventListener("click", () => {
+  for (const m of codaModuli) m.nonLetto = false;
+  leggiFoto();
 });
 
 // Dal testo delle pagine ai dati. Se non si capisce che modulo è, resta in elenco con la domanda.
 function compilaModulo(m, pagine, tipo = "") {
-  const esito = ModuliPdf.leggiModuli(pagine, tipo);
+  return usaDati(m, ModuliPdf.leggiModuli(pagine, tipo), pagine);
+}
+
+function usaDati(m, esito, pagine) {
   if (esito.errore) {
     m.dubbio = esito.errore;
     m.testi = pagine;
@@ -1648,7 +1713,7 @@ function preparaPaginaFoto() {
   vistaFoto.testo.value = m.testoBozza || "";
   pulisciAvvisiFoto();
   const dopo = codaModuli[fotoInLettura + 1];
-  vistaFoto.unisci.hidden = !(dopo && dopo.foto && dopo.stato === "serve-testo" && m.foto.length < ModuliPdf.MAX_PAGINE);
+  vistaFoto.unisci.hidden = !(dopo && dopo.foto && ["serve-testo", "da-fare"].includes(dopo.stato) && m.foto.length < ModuliPdf.MAX_PAGINE);
   vistaFoto.file.disabled = m.foto.length >= ModuliPdf.MAX_PAGINE;
   return true;
 }
@@ -1677,19 +1742,24 @@ vistaFoto.file.addEventListener("change", () => {
   vistaFoto.file.value = "";
   if (!m || !m.foto) return;
   for (const f of files) if (m.foto.length < ModuliPdf.MAX_PAGINE && f.size <= 40 * 1024 * 1024) m.foto.push({ ...fotoDa(f), suggerito: "" });
-  if (m.dubbio) { m.dubbio = ""; m.testi = null; }
+  m.dubbio = ""; m.testi = null; m.nonLetto = false;
+  m.stato = "serve-testo"; m.dati = null; // si rilegge con le pagine nuove
   preparaPaginaFoto();
+  leggiFoto();
 });
 
 vistaFoto.unisci.addEventListener("click", () => {
   const m = codaModuli[fotoInLettura], dopo = codaModuli[fotoInLettura + 1];
-  if (!m || !dopo || !dopo.foto || dopo.stato !== "serve-testo") return;
+  if (!m || !dopo || !dopo.foto || !["serve-testo", "da-fare"].includes(dopo.stato)) return;
   const spazio = ModuliPdf.MAX_PAGINE - m.foto.length;
   m.foto.push(...dopo.foto.slice(0, spazio));
   liberaFoto([{ foto: dopo.foto.slice(spazio) }]);
   if (dopo.testoBozza) m.testoBozza = [m.testoBozza, dopo.testoBozza].filter(Boolean).join("\n\n");
   codaModuli.splice(fotoInLettura + 1, 1);
+  m.dubbio = ""; m.testi = null; m.nonLetto = false;
+  m.stato = "serve-testo"; m.dati = null;
   preparaPaginaFoto();
+  leggiFoto();
 });
 
 // Se non si capisce il tipo di modulo (o si sta rileggendo) lo chiede con due tasti.
@@ -2768,4 +2838,6 @@ if (inLocale) {
 // Funzionamento offline: solo online in HTTPS (sul PC di casa no, per vedere subito le modifiche).
 if ("serviceWorker" in navigator && window.isSecureContext && !inLocale) {
   navigator.serviceWorker.register("sw.js").catch(() => { /* senza offline l'app funziona lo stesso */ });
+  // Il lettore si scarica da solo, con calma: così è già pronto quando servirà, anche senza internet.
+  setTimeout(() => { if (navigator.onLine) scaricaLettore().catch(() => { /* si riprova quando serve */ }); }, 4000);
 }

@@ -1276,5 +1276,137 @@ const ModuliPdf = (() => {
     return { moduli };
   }
 
-  return { leggi, immagini, leggiTesto, leggiModuli, distanza, trovaOrari, leggiData, MAX_PAGINE };
+  // =====================================================================
+  // 4. Pagine lette dal lettore (foto e scansioni): i campi hanno gli stessi nomi di quelli del PDF
+  // =====================================================================
+
+  const VOCI = [
+    [/^deldella minore/, "nome del bambino"], [/^cognome e nome/, "nome di un genitore"], [/^tel/, "telefono di un genitore"],
+    [/^sintomi/, "riga dei titoli delle allergie"], [/^1$/, "allergia 1"], [/^2$/, "allergia 2"],
+    [/^1 2$/, "sintomi e cosa fare, allergia 1"], [/^2 2$/, "sintomi e cosa fare, allergia 2"],
+    [/^34 patologie/, "intolleranze"], [/^fisica o/, "patologie"], [/^undefined 7$/, "altre informazioni"],
+    [/^farmacorow/, "nome del farmaco"], [/^posologia/, "posologia del farmaco"], [/^segnali/, "segnali di allarme"],
+    [/^dal$/, "attività"], [/^undefined [689]$/, "date"], [/^farmaco lauto/, "farmaco dell'auto-somministrazione"],
+    [/^indicazione/, "farmaco da banco"], [/^dose e/, "farmaco da banco, per cosa"], [/^eventuali/, "farmaco da banco, dose"],
+    [/^undefined 10$/, "farmaco da banco, controindicazioni"], [/^accetta|^undefined 1[234]$/, "capo incaricato o sostituto"],
+    [/^incompleta$/, "documentazione incompleta"]
+  ];
+  const CASELLE = [
+    [/^nessuna$/, "Allergie «nessuna»"], [/^nessuna 2$/, "Intolleranze «nessuna»"], [/^nessuna 3$/, "Patologie «nessuna»"],
+    [/^illa minore non deve/, "«non deve assumere farmaci»"], [/^i sottoscritti chiedono che alalla/, "«chiedono che siano somministrati i farmaci»"],
+    [/^farmaco salvavita/, "«farmaco salvavita»"], [/^malattia temporanea/, "«malattia temporanea»"], [/^solo per/, "«solo per l'attività»"],
+    [/^i sottoscritti chiedono che illa/, "«assuma da sé il farmaco»"], [/^i sottoscritti autorizzano/, "Farmaci da banco «autorizzano»"],
+    [/^i sottoscritti non autorizzano/, "Farmaci da banco «non autorizzano»"]
+  ];
+  const nomeVoce = (elenco, k) => (elenco.find(([re]) => re.test(k)) || [])[1] || "";
+  // Campi di salute: se c'è inchiostro ma non si legge, lo si scrive nella scheda. Mai farlo sembrare vuoto.
+  const SALUTE = /^(1|2|1 2|2 2|34 patologie.*|fisica o.*|farmacorow.*|posologia.*|segnali.*|indicazione.*|dose e.*|eventuali.*|undefined 10)$/;
+  const NON_LETTO = "(scritto a mano, non letto: guarda il modulo)";
+
+  // Una data letta con poca sicurezza non diventa una data: resta da inserire a mano.
+  function dataLetta(testo, certezza) {
+    const c = testo.replace(/\D/g, "");
+    if (c.length < 4) return "";
+    // Solo date vicine a oggi (un anno prima, tre dopo): "2023" al posto di "2027" è un errore di lettura.
+    const oggi = Date.now(), giorno = 86400000;
+    const buona = d => (certezza >= 0.85 && d && Date.parse(d) > oggi - 370 * giorno && Date.parse(d) < oggi + 1100 * giorno ? d : "");
+    const d = buona(leggiData(testo.replace(/\s/g, ""))) ||
+      (c.length === 8 || c.length === 6 ? buona(leggiData(`${c.slice(0, 2)}/${c.slice(2, 4)}/${c.slice(4)}`)) : "");
+    return d ? d.split("-").reverse().join("/") : `${testo} ?`;
+  }
+
+  // pagine: le risposte del lettore, una per immagine. Restituisce { moduli } oppure { errore }.
+  function daPagine(pagine) {
+    const viste = new Map(), avvisiTutti = [], ignote = [];
+    pagine.forEach((p, i) => {
+      if (!p || !p.pagina) { ignote.push(i + 1); return; }
+      if (!viste.has(p.pagina)) viste.set(p.pagina, []);
+      viste.get(p.pagina).push({ ...p, numero: i + 1 });
+    });
+    if (!viste.size) return { errore: "tipo" };
+    const nomeDi = p => {
+      const c = p.campi["deldella minore cognome e nome"];
+      return c && c.certezza > 0.6 ? chiave(c.testo).replace(/ /g, "") : "";
+    };
+    for (const [nome, copie] of viste) {
+      if (copie.length < 2) continue;
+      const nomi = copie.map(nomeDi).filter(Boolean);
+      if (nomi.some(n => distanza(n, nomi[0]) > Math.max(2, nomi[0].length / 3))) return { errore: "piu-moduli" };
+      if (Object.keys(copie[0].campi).length) {
+        avvisiTutti.push(`La pagina ${nome.slice(3)} del ${nome.slice(0, 2)} c'è ${copie.length} volte (immagini ${copie.map(p => p.numero).join(" e ")}): ho usato la prima. Controlla che siano dello stesso bambino.`);
+      }
+    }
+    if (ignote.length) avvisiTutti.push(`${ignote.length === 1 ? `L'immagine ${ignote[0]} non l'ho riconosciuta` : `Le immagini ${ignote.join(", ")} non le ho riconosciute`}: guardala tu, potrebbe esserci scritto qualcosa.`);
+
+    const moduli = [];
+    for (const tipo of ["C1", "C2"]) {
+      const mie = ["1", "2", "3"].map(n => (viste.get(`${tipo}-${n}`) || [])[0]);
+      const altre = [...viste.keys()].some(k => k.startsWith(tipo));
+      if (!altre) continue;
+      const avvisi = moduli.length ? [] : [...avvisiTutti];
+      // "letto": così un modulo tutto vuoto non è un errore, si vede e si controlla.
+      const campi = new Map([["letto", { tipo: "Tx", valore: "x" }]]);
+      const manca = n => !mie[n - 1];
+      const incerti = new Set(), nonVisti = new Set(), dubbie = new Set();
+      for (const p of mie) {
+        if (!p) continue;
+        if (p.fuori && p.fuori.length) avvisi.push(`Nell'immagine ${p.numero} c'è scritto anche fuori dai campi: «${p.fuori.join("», «")}». Controlla.`);
+        for (const [k, c] of Object.entries(p.campi)) {
+          if (c.stato) {
+            campi.set(k, { tipo: "Btn", valore: c.stato === "si" ? "On" : "Off" });
+            const voce = nomeVoce(CASELLE, k);
+            if (voce && (c.stato === "dubbia" || c.stato === "fuori")) dubbie.add(voce);
+            continue;
+          }
+          const voce = nomeVoce(VOCI, k), data = tipo === "C2" && /^undefined [6789]$/.test(k);
+          let testo = c.testo || "";
+          if (data) testo = dataLetta(testo, c.certezza);
+          else if (/^tel/.test(k)) testo = testo.replace(/\./g, "").replace(/\s+/g, " ").trim();
+          else if (/^[12] 2$/.test(k)) testo = testo.replace(/(\p{L})-\s|\s-(?=\p{L})/gu, (_, a) => `${a || ""} - `);
+          else if (/^(posologia|eventuali)/.test(k)) testo = testo.replace(/(^|\s)[Il|](?=\s*(?:cpr|compr|bust|fial|puff|gocc|misurin|cucch|spruzz|caps|supp|pastigl))/gi, "$11 ");
+          if (SALUTE.test(k)) testo = testo.replace(/(^|[^\p{L}\d])[Il|]1([28])(?!\d)/gu, "$111$2"); // "I12" è il 112
+          // Una lineetta o due segni non sono una risposta.
+          const segni = Boolean(testo) && !/[\p{L}\d]/u.test(testo);
+          if (segni) testo = "";
+          if (c.fuori) nonVisti.add(voce);
+          else if (SALUTE.test(k) && ((c.illeggibile && !segni) || (testo && c.certezza < 0.35))) { incerti.add(voce); testo = NON_LETTO; }
+          else if (segni && SALUTE.test(k)) avvisi.push(`C'è solo un segno al posto di «${voce}»: guardalo sull'immagine.`);
+          else if (c.illeggibile || (testo && c.certezza < 0.35)) { if (!data) incerti.add(voce); testo = ""; }
+          else if (testo && c.certezza < 0.85) incerti.add(`${voce} («${testo}»)`);
+          const cifre = testo.replace(/^\s*(\+|00)39/, "").replace(/\D/g, "").length;
+          if (/^tel/.test(k) && testo && (cifre < 9 || cifre > 11 || (cifre !== 10 && /^\s*(?:(?:\+|00)39)?\s*3/.test(testo)))) avvisi.push(`Il telefono «${testo}» ha ${cifre} cifre: forse ne ho letta male una.`);
+          campi.set(k, { tipo: "Tx", valore: testo });
+        }
+      }
+      // "no" o "nessuna" scritto a mano al posto della casella.
+      const NO = /^(no|non? ha|ness?un[aoi]?|niente|nulla|negativo)$/;
+      for (const [re, casella, titolo] of [[/^1$/, "nessuna", "Allergie"], [/^34 patologie./, "nessuna 2", "Intolleranze"], [/^fisica.* 1$/, "nessuna 3", "Patologie"]]) {
+        if (tipo !== "C1") break;
+        const k = [...campi.keys()].find(x => re.test(x));
+        if (!k || !NO.test(chiave(campi.get(k).valore))) continue;
+        avvisi.push(`${titolo}: a mano c'è scritto «${campi.get(k).valore}», l'ho segnato come «nessuna».`);
+        campi.get(k).valore = "";
+        campi.set(casella, { tipo: "Btn", valore: "On" });
+      }
+      if (tipo === "C1" && manca(2)) campi.set("nessuna", { tipo: "Btn", valore: "Off" });
+      const segno = tipo === "C1" ? "34 patologie" : "farmacorow1"; // la voce che dice a "interpreta" che modulo è
+      if (![...campi.keys()].some(k => k.startsWith(segno))) campi.set(segno, { tipo: "Tx", valore: "" });
+      const d = interpreta(campi);
+      if (tipo === "C1") {
+        if (manca(1)) avvisi.push("Manca la prima pagina del C1: nome, telefoni e casella «nessuna allergia» non li ho letti.");
+        if (manca(2)) avvisi.push("Manca la seconda pagina del C1: allergie, intolleranze e patologie NON sono state lette.");
+      } else {
+        if (manca(1)) avvisi.push("Manca la prima pagina del C2: i farmaci NON sono stati letti.");
+        if (manca(2)) avvisi.push("Manca la seconda pagina del C2: farmaci da banco e auto-somministrazione NON sono stati letti.");
+      }
+      if (nonVisti.size) avvisi.push(`Nell'immagine non si vede bene: ${[...nonVisti].filter(Boolean).join(", ")}. Controlla dall'originale.`);
+      if (dubbie.size) avvisi.push(`Caselle di cui non sono sicuro (le ho lasciate vuote): ${[...dubbie].join(", ")}.`);
+      if (incerti.size) avvisi.push(`Lettura incerta: ${[...incerti].filter(Boolean).join(", ")}.`);
+      if (d.farmaci && d.farmaci.elenco) for (const f of d.farmaci.elenco) f.suggeriti.push("nome", "dose");
+      moduli.push({ ...d, daTesto: true, daFoto: true, presi: [], avvisi: [...avvisi, ...d.avvisi] });
+    }
+    return { moduli };
+  }
+
+  return { leggi, immagini, leggiTesto, leggiModuli, daPagine, distanza, trovaOrari, leggiData, MAX_PAGINE };
 })();
