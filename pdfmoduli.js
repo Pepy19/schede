@@ -627,11 +627,16 @@ const ModuliPdf = (() => {
       // Le pagine in ordine, con le loro risorse (anche ereditate dal nodo sopra).
       const pagine = [];
       const viste = new Set();
+      const vistiOggetti = new WeakSet();
+      let visite = 0; // tutto il lavoro conta, anche se il PDF ripete gli stessi pezzi
       const visita = (rif, risorse, profondita) => {
-        if (profondita > 30 || pagine.length >= 20 || viste.size > 2000) return;
+        if (++visite > 20000) throw new ErrorePdf("troppo-grande");
+        if (profondita > 30 || pagine.length >= 20) return;
         if (rif && rif.r !== undefined) { if (viste.has(rif.r)) return; viste.add(rif.r); }
         const d = risolvi(rif);
         if (!d || typeof d !== "object" || Array.isArray(d)) return;
+        if (vistiOggetti.has(d)) return;
+        vistiOggetti.add(d);
         const r = d.Resources !== undefined ? d.Resources : risorse;
         const figli = risolvi(d.Kids);
         if (Array.isArray(figli)) { figli.slice(0, 500).forEach(k => visita(k, r, profondita + 1)); return; }
@@ -642,14 +647,18 @@ const ModuliPdf = (() => {
       }
       const immagineGrande = risorse => {
         let migliore = null;
+        const visti = new Set();
         const cerca = (ris, profondita) => {
           const r = risolvi(ris);
           if (!r || typeof r !== "object" || profondita > 3) return;
           const xo = risolvi(r.XObject);
           if (!xo || typeof xo !== "object" || Array.isArray(xo)) return;
           for (const k of Object.keys(xo).slice(0, 100)) {
+            if (++visite > 20000) throw new ErrorePdf("troppo-grande");
             const n = xo[k] && xo[k].r;
-            const o = n !== undefined ? oggetti.get(n) : null;
+            if (n === undefined || visti.has(n)) continue;
+            visti.add(n);
+            const o = oggetti.get(n);
             if (!o || !o.v || typeof o.v !== "object") continue;
             const tipo = o.v.Subtype && o.v.Subtype.n;
             if (tipo === "Image" && o.flusso) {
