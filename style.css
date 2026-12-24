@@ -773,14 +773,6 @@ body[data-gruppo="cerchio"] .tasto-calendario { background: var(--g-scuro); }
   background: #e9ecea; color: #3d433f;
   border-radius: 12px; font-size: 17px; font-weight: 600;
 }
-.avviso-passaggi {
-  margin: 0 0 16px; padding: 14px 16px;
-  background: var(--carta);
-  border: 3px solid var(--g); border-radius: 16px;
-}
-.avviso-passaggi h2 { margin: 0 0 6px; font-family: var(--font-titoli); font-size: 24px; }
-.avviso-passaggi p { margin: 0 0 12px; font-size: 18px; }
-body[data-gruppo="cerchio"] .avviso-passaggi { border-color: var(--g-scuro); }
 .zona-pericolo h2 { color: var(--pericolo); }
 .zona-pericolo .tasto-elimina { margin-top: 0; }
 

@@ -185,7 +185,6 @@ function mostraElenco() {
     contenitoreElenco.append(el("p", { class: "avviso-vuoto" },
       "Nessun bambino ancora. Aggiungi il primo con il tasto qui sotto."));
   }
-  if (scaloDovuto()) contenitoreElenco.append(avvisoUscitaPassaggi());
   const aperte = sezioniAperte[gruppoAttivo];
   for (const anno of ANNI) {
     const delAnno = bambini
@@ -1435,7 +1434,7 @@ function saltaModulo() {
 }
 
 // ---------- Uscita dei passaggi (metà ottobre) e zona Extra ----------
-// Dal 15 ottobre compare l'avviso. Lo scalo: Terzo anno -> Extra, Secondo -> Terzo, Primo -> Secondo,
+// Si fa solo dal tasto in "Backup e dati". Lo scalo: Terzo anno -> Extra, Secondo -> Terzo, Primo -> Secondo,
 // in Branco e Cerchio. Gli Extra si cancellano definitivamente un mese dopo lo scalo.
 
 // Stesso giorno del mese dopo (se quel giorno non esiste, l'ultimo del mese).
@@ -1444,20 +1443,6 @@ function dataCancellazioneExtra(iso) {
   const anno = m === 12 ? a + 1 : a, mese = m === 12 ? 1 : m + 1;
   const giorni = new Date(anno, mese, 0).getDate();
   return `${anno}-${String(mese).padStart(2, "0")}-${String(Math.min(g, giorni)).padStart(2, "0")}`;
-}
-
-function scaloDovuto() {
-  const oggi = oggiISO();
-  const soglia = `${oggi.slice(0, 4)}-10-15`;
-  return oggi >= soglia && (!ultimoScalo || ultimoScalo < soglia) &&
-    bambini.some(b => !b.extra);
-}
-
-function avvisoUscitaPassaggi() {
-  return el("section", { class: "avviso-passaggi" },
-    el("h2", null, "Uscita dei passaggi"),
-    el("p", null, "Terzo anno in Extra, Secondo anno diventa Terzo, Primo anno diventa Secondo. In Branco e Cerchio."),
-    el("button", { type: "button", class: "tasto-grande", onclick: faiUscitaPassaggi }, "Fai l'uscita dei passaggi"));
 }
 
 async function faiUscitaPassaggi() {
