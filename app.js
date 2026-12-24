@@ -1,4 +1,4 @@
-// Schede Mediche – Tappa 10: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
+// Schede Mediche – Tappa 11: senza PIN, schede, foto, farmaci, promemoria, backup, uscita dei passaggi.
 // Nessuna libreria. I testi vengono sempre inseriti come testo (mai come HTML).
 "use strict";
 
@@ -38,7 +38,8 @@ const viste = {
   modulo: document.getElementById("vista-modulo"),
   dati: document.getElementById("vista-dati"),
   piu: document.getElementById("vista-piu"),
-  carica: document.getElementById("vista-carica")
+  carica: document.getElementById("vista-carica"),
+  foto: document.getElementById("vista-foto")
 };
 const contenitoreElenco = document.getElementById("elenco");
 const contenitoreScheda = document.getElementById("scheda");
@@ -664,6 +665,10 @@ function aggiornaVista() {
     mostraCoda();
     mostraVista("carica");
     if (prossimoDopoRitorno) { prossimoDopoRitorno = false; setTimeout(apriProssimoModulo, 0); }
+  } else if (hash === "#foto" && (!viste.foto.hidden || preparaPaginaFoto())) {
+    if (viste.foto.hidden) window.scrollTo(0, 0);
+    document.body.dataset.gruppo = gruppoAttivo;
+    mostraVista("foto");
   } else if (hash === "#piu") {
     if (viste.piu.hidden) { preparaPaginaPiu(); window.scrollTo(0, 0); }
     mostraVista("piu");
@@ -682,6 +687,7 @@ function aggiornaVista() {
   if (!/^#(aggiungi|modifica-\d+)$/.test(location.hash)) {
     moduloInControllo = null;
     bannerCarica.hidden = true;
+    nascondiFotoControllo();
     moduloPer = null;
     delete viste.modulo.dataset.aperto;
   }
@@ -901,9 +907,11 @@ vistaPiu.crea.addEventListener("click", async () => {
   vaiAllElenco();
 });
 
-// ---------- Carica moduli C1 e C2 (PDF compilati al computer) ----------
+// ---------- Carica moduli C1 e C2 (PDF compilati al computer, PDF scansionati, foto) ----------
 // Il PDF si legge sul telefono (pdfmoduli.js). Ogni modulo si apre nel modulo "Modifica"
 // già compilato: si controlla con il modulo davanti e si salva. Niente va su internet.
+// Foto e scansioni: si incolla il testo copiato con il Testo Live; l'immagine si vede durante
+// il controllo e resta solo nella memoria dell'app finché è aperta (mai salvata).
 
 const vistaCarica = {
   file: document.getElementById("file-moduli"),
@@ -911,7 +919,8 @@ const vistaCarica = {
   inizia: document.getElementById("tasto-controlla-moduli")
 };
 const bannerCarica = document.getElementById("banner-carica");
-// [{ nomeFile, dati, errore, scelta (numero scheda | "nuovo-branco" | "nuovo-cerchio" | ""), sceltaAMano, ambiguo, stato }]
+// [{ nomeFile, dati, errore, foto: [{ url }], scansione, scelta (numero scheda | "nuovo-branco" | "nuovo-cerchio" | ""),
+//    sceltaAMano, ambiguo, stato ("serve-testo" | "da-fare" | "salvato" | "saltato" | "errore") }]
 let codaModuli = [];
 let moduloInControllo = null; // indice in codaModuli del modulo aperto adesso
 let prossimoDopoRitorno = false;
@@ -932,17 +941,42 @@ function collegaModulo(m) {
   m.ambiguo = trovati.length > 1;
 }
 
+const eImmagine = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name);
+const fotoDa = blob => ({ url: URL.createObjectURL(blob) });
+function liberaFoto(elenco) {
+  for (const m of elenco) for (const f of m.foto || []) URL.revokeObjectURL(f.url);
+}
+
 vistaCarica.file.addEventListener("change", async () => {
-  const files = [...vistaCarica.file.files];
+  const files = [...vistaCarica.file.files].slice(0, 100);
   vistaCarica.file.value = "";
   if (!files.length) return;
   vistaCarica.inizia.hidden = true;
   vistaCarica.esito.replaceChildren(el("p", { class: "riepilogo-piu" }, `Leggo ${files.length === 1 ? "1 file" : `${files.length} file`}…`));
   const letti = [];
   for (const f of files) {
+    if (eImmagine(f)) {
+      letti.push(f.size > 40 * 1024 * 1024
+        ? { nomeFile: f.name, errore: "Foto troppo grande.", stato: "errore" }
+        : { nomeFile: f.name, foto: [fotoDa(f)], dati: null, scelta: "", stato: "serve-testo" });
+      continue;
+    }
     let dati;
     try {
-      dati = f.size > 25 * 1024 * 1024 ? { errore: "File troppo grande." } : await ModuliPdf.leggi(await f.arrayBuffer());
+      if (f.size > 25 * 1024 * 1024) dati = { errore: "File troppo grande." };
+      else {
+        const contenuto = await f.arrayBuffer();
+        dati = await ModuliPdf.leggi(contenuto);
+        if (dati.errore && dati.codice === "senza-campi") {
+          // PDF senza campi: forse è una scansione. Tiro fuori le immagini delle pagine.
+          const imm = await ModuliPdf.immagini(contenuto);
+          if (imm.immagini) {
+            letti.push({ nomeFile: f.name, foto: imm.immagini.slice(0, 12).map(fotoDa), scansione: true, dati: null, scelta: "", stato: "serve-testo" });
+            continue;
+          }
+          dati = { errore: "È una scansione che non riesco a mostrare: fai uno screenshot di ogni pagina e caricalo come foto." };
+        }
+      }
     } catch (e) {
       dati = { errore: "Non riesco a leggere questo file." };
     }
@@ -950,12 +984,15 @@ vistaCarica.file.addEventListener("change", async () => {
       ? { nomeFile: f.name, errore: dati.errore, stato: "errore" }
       : { nomeFile: f.name, dati, scelta: "", stato: "da-fare" });
   }
-  // Stesso bambino vicino, prima il C1 e poi il C2; i file non letti in fondo.
+  // PDF letti: stesso bambino vicino, prima il C1 e poi il C2. Poi foto e scansioni, nell'ordine scelto.
+  // I file non letti in fondo.
   schedeCreateOra.clear();
+  liberaFoto(codaModuli);
+  const gruppo = m => (m.errore ? 2 : m.foto ? 1 : 0);
   codaModuli = letti.sort((a, b) =>
-    (a.errore ? 1 : 0) - (b.errore ? 1 : 0) ||
-    (a.errore ? 0 : chiaveNome(a.dati.bambino).localeCompare(chiaveNome(b.dati.bambino), "it")) ||
-    (a.errore ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
+    gruppo(a) - gruppo(b) ||
+    (gruppo(a) ? 0 : chiaveNome(a.dati.bambino).localeCompare(chiaveNome(b.dati.bambino), "it")) ||
+    (gruppo(a) ? 0 : a.dati.tipo.localeCompare(b.dati.tipo)));
   codaModuli.forEach(collegaModulo);
   mostraCoda();
 });
@@ -991,23 +1028,38 @@ function mostraCoda() {
 
   const conta = stato => letti.filter(m => m.stato === stato).length;
   const nonLetti = codaModuli.length - letti.length;
+  const senzaTesto = conta("serve-testo");
   vistaCarica.esito.replaceChildren(el("div", null,
     el("h2", null, "Moduli"),
     el("p", { class: "riepilogo-piu" }, `Letti: ${letti.length}` + (nonLetti ? `, non letti: ${nonLetti}` : "")),
     conta("salvato") || conta("saltato")
       ? el("p", { class: "riepilogo-piu" }, `Salvati: ${conta("salvato")}, saltati: ${conta("saltato")}, da fare: ${daFare.length}`) : null,
+    senzaTesto
+      ? el("p", { class: "riepilogo-piu errore" }, `Foto e scansioni da leggere: ${senzaTesto}. Per ognuna tocca «Incolla il testo».`) : null,
     daFare.some(m => m.scelta === "")
       ? el("p", { class: "riepilogo-piu errore" }, "Alcuni moduli non hanno un bambino: sceglilo dall'elenco.") : null,
-    el("ul", { class: "lista-piu lista-moduli" }, codaModuli.map(m => {
+    el("ul", { class: "lista-piu lista-moduli" }, codaModuli.map((m, i) => {
       if (m.errore) {
         return el("li", { class: "riga-piu errore" },
           el("span", { class: "nome-piu" }, m.nomeFile),
           el("span", { class: "stato-riga errore" }, m.errore));
       }
+      const miniatura = m.foto ? el("img", { class: "miniatura", src: m.foto[0].url, alt: "" }) : null;
+      const pagine = m.foto ? (m.foto.length === 1 ? "1 pagina" : `${m.foto.length} pagine`) : "";
+      if (m.stato === "serve-testo") {
+        return el("li", { class: "riga-piu riga-modulo serve-testo" },
+          miniatura,
+          el("span", { class: "tipo-modulo" }, m.scansione ? "Scansione" : "Foto"),
+          el("span", { class: "nome-piu" }, pagine),
+          el("button", { type: "button", class: "tasto-secondario tasto-riga", onclick: () => apriFoto(i) }, "Incolla il testo"));
+      }
       const collegato = typeof m.scelta === "number" ? trovaBambino(m.scelta) : null;
       return el("li", { class: `riga-piu riga-modulo ${m.stato}` },
-        el("span", { class: "tipo-modulo" }, m.dati.tipo),
-        el("span", { class: "nome-piu" }, m.dati.bambino || "Nome mancante nel modulo"),
+        miniatura,
+        el("span", { class: "tipo-modulo" }, m.foto ? `${m.dati.tipo} · ${m.scansione ? "scansione" : "foto"}` : m.dati.tipo),
+        el("span", { class: "nome-piu" }, m.dati.bambino || (m.foto ? "Nome non trovato nel testo" : "Nome mancante nel modulo")),
+        m.foto && m.stato === "da-fare"
+          ? el("button", { type: "button", class: "tasto-sposta", onclick: () => apriFoto(i) }, "Rileggi il testo") : null,
         m.stato === "salvato" ? el("span", { class: "stato-riga fatto" }, "Salvato") : null,
         m.stato === "saltato" ? el("span", { class: "stato-riga saltata" }, "Saltato") : null,
         m.stato === "da-fare" ? sceltaBambino(m)
@@ -1026,13 +1078,15 @@ function apriProssimoModulo() {
   const letti = codaModuli.filter(m => !m.errore);
   const conta = stato => letti.filter(m => m.stato === stato).length;
   const senzaBambino = conta("da-fare");
+  const senzaTesto = conta("serve-testo");
   alert(`Controllo finito.\n\nSalvati: ${conta("salvato")}\nSaltati: ${conta("saltato")}` +
-    (senzaBambino ? `\nSenza bambino scelto: ${senzaBambino}` : ""));
+    (senzaBambino ? `\nSenza bambino scelto: ${senzaBambino}` : "") +
+    (senzaTesto ? `\nFoto senza testo: ${senzaTesto}` : ""));
 }
 
 // La scheda come sarà dopo il modulo: il C1 cambia telefoni, allergie, intolleranze e patologie;
 // il C2 cambia farmaci e farmaci da banco. Il resto della scheda non si tocca.
-function applicaModulo(vecchio, m) {
+function applicaModulo(vecchio, m, avvisi = []) {
   const d = m.dati;
   let b;
   if (vecchio) {
@@ -1047,6 +1101,7 @@ function applicaModulo(vecchio, m) {
       patologie: { stato: "non_compilato" }, farmaci: { stato: "non_compilato" }, daBanco: { stato: "non_compilato" }
     };
   }
+  if (d.daTesto) { applicaTesto(b, d, avvisi); return b; }
   const [primo, secondo] = d.genitori;
   if (d.tipo === "C1") {
     if (primo && primo.telefono) b.mamma = primo.telefono;
@@ -1062,6 +1117,52 @@ function applicaModulo(vecchio, m) {
     b.daBanco = JSON.parse(JSON.stringify(d.daBanco));
   }
   return b;
+}
+
+// Dal testo di una foto: si aggiunge, non si cancella. Quello che c'è già nella scheda resta;
+// i numeri di telefono diversi da quelli della scheda si segnalano invece di sostituirli.
+function applicaTesto(b, d, avvisi) {
+  const copia = x => JSON.parse(JSON.stringify(x));
+  const [primo, secondo] = d.genitori;
+  const metti = (campo, g, chi) => {
+    if (!g || !g.telefono) return;
+    if (!b[campo]) b[campo] = g.telefono;
+    else if (b[campo].replace(/\D/g, "") !== g.telefono.replace(/\D/g, "")) {
+      avvisi.push(`Nel testo c'è un altro numero per ${chi}: ${g.telefono}. Nella scheda ho lasciato quello di prima: cambialo tu se serve.`);
+    }
+  };
+  metti("mamma", primo, "Mamma");
+  metti("papa", secondo, "Papà");
+  const unisciTesto = (vecchia, nuova, titolo) => {
+    if (!nuova || nuova.stato !== "si") return vecchia;
+    if (vecchia && vecchia.stato === "si" && vecchia.testo) {
+      if (semplifica(vecchia.testo).includes(semplifica(nuova.testo))) return vecchia;
+      avvisi.push(`${titolo}: ho aggiunto il testo del modulo sotto quello che c'era già. Controlla.`);
+      return { stato: "si", testo: `${vecchia.testo}\n${nuova.testo}` };
+    }
+    return { ...nuova };
+  };
+  const unisciElenco = (vecchia, nuova, campo, titolo) => {
+    if (!nuova || nuova.stato !== "si" || !nuova.elenco.length) return vecchia;
+    if (vecchia && vecchia.stato === "si" && Array.isArray(vecchia.elenco) && vecchia.elenco.length) {
+      const gia = new Set(vecchia.elenco.map(x => semplifica(x[campo])));
+      const nuovi = nuova.elenco.filter(x => !gia.has(semplifica(x[campo])));
+      if (nuovi.length) avvisi.push(`${titolo}: ho aggiunto ${nuovi.length === 1 ? "1 voce" : `${nuovi.length} voci`} dal testo a quelle che c'erano già. Controlla.`);
+      return { ...copia(vecchia), elenco: [...copia(vecchia.elenco), ...copia(nuovi)] };
+    }
+    return copia(nuova);
+  };
+  if (d.tipo === "C1") {
+    b.allergie = unisciElenco(b.allergie, d.allergie, "cosa", "Allergie");
+    b.intolleranze = unisciTesto(b.intolleranze, d.intolleranze, "Intolleranze");
+    b.patologie = unisciTesto(b.patologie, d.patologie, "Patologie");
+  } else {
+    b.farmaci = unisciElenco(b.farmaci, d.farmaci, "nome", "Farmaci");
+    if (d.daBanco && d.daBanco.elenco.length) {
+      if (!b.daBanco || b.daBanco.stato === "non_compilato") b.daBanco = copia(d.daBanco);
+      else avvisi.push("Farmaci da banco: nel testo c'è qualcosa, ma la scheda era già compilata e l'ho lasciata com'era. Controlla.");
+    }
+  }
 }
 
 function apriControllo(i) {
@@ -1088,26 +1189,34 @@ function apriControllo(i) {
     mostraCoda();
     return;
   }
-  riempiModulo(applicaModulo(vecchio, m));
+  const avvisiInPiu = [];
+  riempiModulo(applicaModulo(vecchio, m, avvisiInPiu));
   moduloInControllo = i;
-  mostraBannerCarica(m, vecchio);
-  evidenziaDaControllare(m);
+  mostraBannerCarica(m, vecchio, avvisiInPiu);
+  if (m.foto) mostraFotoControllo(m.foto);
+  evidenziaDaControllare(m, vecchio);
   apriPagina(vecchio ? `modifica-${vecchio.scheda}` : "aggiungi");
 }
 
-function mostraBannerCarica(m, vecchio) {
+function mostraBannerCarica(m, vecchio, avvisiInPiu = []) {
   const d = m.dati;
   const letti = codaModuli.filter(x => !x.errore);
+  const origine = m.foto ? (m.scansione ? " scansionato" : " da foto") : "";
   const parti = [
-    el("h2", null, `Modulo ${d.tipo} (${letti.indexOf(m) + 1} di ${letti.length})`),
-    el("p", null, `Nel PDF: ${d.bambino || "nome mancante"}.`),
+    el("h2", null, `Modulo ${d.tipo}${origine} (${letti.indexOf(m) + 1} di ${letti.length})`),
+    el("p", null, `${d.daTesto ? "Nel testo" : "Nel PDF"}: ${d.bambino || "nome mancante"}.`),
     el("p", { class: "forte" }, vecchio
       ? `Salvo sulla scheda di ${vecchio.cognome} ${vecchio.nome} (${NOME_GRUPPO[vecchio.gruppo]}, ${vecchio.extra ? "Extra" : NOME_ANNO[vecchio.anno]}).`
       : "Scheda nuova: scegli l'anno qui sotto."),
-    el("p", null, d.tipo === "C1"
-      ? "Dal C1 ho preso telefoni, allergie, intolleranze e patologie."
-      : "Dal C2 ho preso farmaci e farmaci da banco."),
-    el("p", { class: "forte" }, "Controlla ogni campo con il modulo davanti, poi tocca Salva.")
+    el("p", null, d.daTesto
+      ? (d.presi.length ? `Dal testo ho preso: ${d.presi.join(", ")}. Il resto della scheda non l'ho toccato.`
+        : "Dal testo non ho preso niente: compila guardando l'immagine.")
+      : d.tipo === "C1"
+        ? "Dal C1 ho preso telefoni, allergie, intolleranze e patologie."
+        : "Dal C2 ho preso farmaci e farmaci da banco."),
+    el("p", { class: "forte" }, m.foto
+      ? "Controlla ogni campo con l'immagine del modulo qui sopra, poi tocca Salva."
+      : "Controlla ogni campo con il modulo davanti, poi tocca Salva.")
   ];
   if (d.tipo === "C1" && d.genitori.length) {
     let scambiati = false;
@@ -1126,15 +1235,30 @@ function mostraBannerCarica(m, vecchio) {
         scrivi();
       } }, "Scambia Mamma e Papà")));
   }
-  if (d.avvisi.length) parti.push(el("ul", { class: "avvisi-modulo" }, d.avvisi.map(a => el("li", null, a))));
+  const avvisi = [...d.avvisi, ...avvisiInPiu];
+  if (avvisi.length) parti.push(el("ul", { class: "avvisi-modulo" }, avvisi.map(a => el("li", null, a))));
   parti.push(el("button", { type: "button", class: "tasto-secondario", onclick: saltaModulo }, "Salta questo modulo"));
   bannerCarica.replaceChildren(el("div", null, parti));
   bannerCarica.hidden = false;
 }
 
 // Evidenzia i campi che l'app ha "indovinato" dal testo (orari, via, conservazione) e i telefoni.
-function evidenziaDaControllare(m) {
+function evidenziaDaControllare(m, vecchio) {
   const segna = nodo => { if (nodo) nodo.classList.add("da-controllare"); };
+  if (m.dati.daTesto) {
+    // Dal testo di una foto: si segnano i telefoni e le sezioni intere in cui ho scritto qualcosa.
+    const d = m.dati;
+    const sezioneDi = nome => { const x = modulo.querySelector(`[name="${nome}-stato"]`); return x && x.closest(".sezione-modulo"); };
+    if (!vecchio && d.bambino) { segna(modulo.elements.nome.closest(".campo")); segna(modulo.elements.cognome.closest(".campo")); }
+    if (d.genitori.some(g => g.telefono)) { segna(modulo.elements.mamma.closest(".campo")); segna(modulo.elements.papa.closest(".campo")); }
+    if (d.tipo === "C1") {
+      for (const k of ["allergie", "intolleranze", "patologie"]) if (d[k] && d[k].stato === "si") segna(sezioneDi(k));
+    } else {
+      if (d.farmaci && d.farmaci.stato === "si") segna(sezioneDi("farmaci"));
+      if (d.daBanco && d.daBanco.elenco.length) segna(sezioneDi("dabanco"));
+    }
+    return;
+  }
   if (m.dati.tipo === "C1") {
     segna(modulo.elements.mamma.closest(".campo"));
     segna(modulo.elements.papa.closest(".campo"));
@@ -1148,6 +1272,159 @@ function evidenziaDaControllare(m) {
     }
   });
 }
+
+// ---------- Immagine del modulo (foto o scansione): solo da guardare ----------
+function creaVisore(foto, compatto) {
+  let pagina = 0, grande = false, nascosto = false;
+  const img = el("img", { class: "visore-img", alt: "Pagina del modulo" });
+  const scatola = el("div", { class: "visore-scatola" }, img);
+  const etichetta = el("span", { class: "visore-pagina" });
+  const prima = el("button", { type: "button", class: "tasto-visore", "aria-label": "Pagina prima" }, "‹");
+  const dopo = el("button", { type: "button", class: "tasto-visore", "aria-label": "Pagina dopo" }, "›");
+  const zoom = el("button", { type: "button", class: "tasto-visore" });
+  const nascondi = compatto ? el("button", { type: "button", class: "tasto-visore" }) : null;
+  const errore = el("p", { class: "visore-errore", hidden: true },
+    "Questa immagine non si apre sul telefono. Fai uno screenshot della pagina e caricalo come foto.");
+  const mostra = () => {
+    pagina = Math.max(0, Math.min(pagina, foto.length - 1));
+    if (foto[pagina] && img.getAttribute("src") !== foto[pagina].url) img.src = foto[pagina].url;
+    etichetta.textContent = foto.length > 1 ? `Pagina ${pagina + 1} di ${foto.length}` : "";
+    prima.hidden = dopo.hidden = foto.length < 2;
+    prima.disabled = pagina === 0;
+    dopo.disabled = pagina >= foto.length - 1;
+    scatola.classList.toggle("grande", grande);
+    zoom.textContent = grande ? "Rimpicciolisci" : "Ingrandisci";
+    zoom.hidden = nascosto;
+    scatola.hidden = nascosto;
+    if (nascondi) nascondi.textContent = nascosto ? "Mostra il modulo" : "Nascondi";
+  };
+  img.addEventListener("load", () => { errore.hidden = true; });
+  img.addEventListener("error", () => { errore.hidden = false; });
+  prima.addEventListener("click", () => { pagina--; errore.hidden = true; mostra(); scatola.scrollTo(0, 0); });
+  dopo.addEventListener("click", () => { pagina++; errore.hidden = true; mostra(); scatola.scrollTo(0, 0); });
+  zoom.addEventListener("click", () => { grande = !grande; mostra(); });
+  if (nascondi) nascondi.addEventListener("click", () => { nascosto = !nascosto; mostra(); });
+  mostra();
+  return el("div", { class: compatto ? "visore visore-compatto" : "visore" },
+    el("div", { class: "visore-barra" }, prima, etichetta, dopo, zoom, nascondi), errore, scatola);
+}
+
+const fotoControllo = document.getElementById("foto-controllo");
+function mostraFotoControllo(foto) {
+  // Resta in alto mentre scorri il modulo, appena sotto la barra verde/rossa.
+  const testata = viste.modulo.querySelector(".testata");
+  fotoControllo.style.setProperty("--sotto-testata", `${testata ? testata.offsetHeight : 0}px`);
+  fotoControllo.replaceChildren(creaVisore(foto, true));
+  fotoControllo.hidden = false;
+}
+function nascondiFotoControllo() {
+  fotoControllo.hidden = true;
+  fotoControllo.replaceChildren();
+}
+
+// ---------- Pagina "Testo del modulo": si incolla il testo copiato con il Testo Live ----------
+const vistaFoto = {
+  visore: document.getElementById("visore-foto"),
+  file: document.getElementById("file-pagina"),
+  unisci: document.getElementById("tasto-unisci"),
+  testo: document.getElementById("testo-foto"),
+  incolla: document.getElementById("tasto-incolla-foto"),
+  errore: document.getElementById("errore-testo-foto"),
+  leggi: document.getElementById("tasto-leggi-foto"),
+  senza: document.getElementById("tasto-senza-testo")
+};
+let fotoInLettura = null; // indice in codaModuli
+
+function apriFoto(i) {
+  fotoInLettura = i;
+  viste.foto.hidden = true; // così la pagina si prepara da capo
+  apriPagina("foto");
+}
+
+function preparaPaginaFoto() {
+  const m = codaModuli[fotoInLettura];
+  if (!m || !m.foto) return false;
+  vistaFoto.visore.replaceChildren(creaVisore(m.foto, false));
+  vistaFoto.testo.value = m.testoBozza || "";
+  const tipo = m.tipoScelto || (m.dati ? m.dati.tipo : "auto");
+  for (const r of viste.foto.querySelectorAll('input[name="tipo-foto"]')) r.checked = r.value === tipo;
+  vistaFoto.errore.hidden = true;
+  const dopo = codaModuli[fotoInLettura + 1];
+  vistaFoto.unisci.hidden = !(dopo && dopo.foto && dopo.stato === "serve-testo" && m.foto.length < 12);
+  vistaFoto.file.disabled = m.foto.length >= 12;
+  return true;
+}
+
+function erroreTestoFoto(testo) {
+  vistaFoto.errore.textContent = testo;
+  vistaFoto.errore.hidden = false;
+}
+
+const tipoFotoScelto = () => (viste.foto.querySelector('input[name="tipo-foto"]:checked') || { value: "auto" }).value;
+
+vistaFoto.testo.addEventListener("input", () => {
+  const m = codaModuli[fotoInLettura];
+  if (m) m.testoBozza = vistaFoto.testo.value;
+  vistaFoto.errore.hidden = true;
+});
+viste.foto.querySelectorAll('input[name="tipo-foto"]').forEach(r => r.addEventListener("change", () => {
+  const m = codaModuli[fotoInLettura];
+  if (m) m.tipoScelto = tipoFotoScelto();
+  vistaFoto.errore.hidden = true;
+}));
+
+// "Incolla": il testo degli appunti si aggiunge in fondo (una pagina dopo l'altra).
+vistaFoto.incolla.addEventListener("click", async () => {
+  let testo = "";
+  try { testo = await navigator.clipboard.readText(); } catch (e) { testo = null; }
+  if (testo === null) return erroreTestoFoto("Non riesco a leggere gli appunti: tieni premuto nel riquadro e scegli «Incolla».");
+  if (!testo.trim()) return erroreTestoFoto("Negli appunti non c'è testo. Nell'app Foto usa il Testo Live e «Copia tutto».");
+  const prima = vistaFoto.testo.value.replace(/\s+$/, "");
+  vistaFoto.testo.value = prima ? `${prima}\n\n${testo}` : testo;
+  vistaFoto.testo.dispatchEvent(new Event("input"));
+});
+
+vistaFoto.file.addEventListener("change", () => {
+  const m = codaModuli[fotoInLettura];
+  const files = [...vistaFoto.file.files].filter(eImmagine);
+  vistaFoto.file.value = "";
+  if (!m || !m.foto) return;
+  for (const f of files) if (m.foto.length < 12 && f.size <= 40 * 1024 * 1024) m.foto.push(fotoDa(f));
+  preparaPaginaFoto();
+});
+
+vistaFoto.unisci.addEventListener("click", () => {
+  const m = codaModuli[fotoInLettura], dopo = codaModuli[fotoInLettura + 1];
+  if (!m || !dopo || !dopo.foto || dopo.stato !== "serve-testo") return;
+  const spazio = 12 - m.foto.length;
+  m.foto.push(...dopo.foto.slice(0, spazio));
+  liberaFoto([{ foto: dopo.foto.slice(spazio) }]);
+  if (dopo.testoBozza) m.testoBozza = [m.testoBozza, dopo.testoBozza].filter(Boolean).join("\n\n");
+  codaModuli.splice(fotoInLettura + 1, 1);
+  preparaPaginaFoto();
+});
+
+function leggiFoto(senzaTesto) {
+  const m = codaModuli[fotoInLettura];
+  if (!m || !m.foto) return;
+  const tipo = tipoFotoScelto();
+  const testo = senzaTesto ? "" : vistaFoto.testo.value;
+  if (!senzaTesto && !testo.trim()) return erroreTestoFoto("Il riquadro è vuoto: incolla il testo, oppure tocca «Continua senza testo».");
+  if (senzaTesto && tipo === "auto") return erroreTestoFoto("Senza testo l'app non sa che modulo è: scegli C1 o C2 qui sopra.");
+  const dati = ModuliPdf.leggiTesto(testo, tipo === "auto" ? "" : tipo);
+  if (dati.errore) return erroreTestoFoto("Dal testo non capisco se è un C1 o un C2: sceglilo qui sopra.");
+  m.dati = dati;
+  m.stato = "da-fare";
+  m.scelta = "";
+  m.sceltaAMano = false;
+  m.testoBozza = "";
+  vistaFoto.testo.value = ""; // il testo serve solo a riempire i campi: non resta da nessuna parte
+  collegaModulo(m);
+  mostraCoda();
+  indietro();
+}
+vistaFoto.leggi.addEventListener("click", () => leggiFoto(false));
+vistaFoto.senza.addEventListener("click", () => leggiFoto(true));
 
 function saltaModulo() {
   if (moduloInControllo === null) return;
@@ -1494,6 +1771,7 @@ function riempiModulo(b) {
   erroreModulo.hidden = true;
   erroreFoto.hidden = true;
   bannerCarica.hidden = true;
+  nascondiFotoControllo();
   modulo.querySelectorAll(".da-controllare").forEach(n => n.classList.remove("da-controllare"));
   titoloModulo.textContent = esistente ? "Modifica" : "Aggiungi bambino";
   tastoElimina.hidden = !esistente;

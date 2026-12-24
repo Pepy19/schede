@@ -862,3 +862,40 @@ body[data-gruppo="cerchio"] .avviso-passaggi { border-color: var(--g-scuro); }
   border-radius: 12px;
 }
 .da-controllare > span::after { content: " (da controllare)"; color: #7a4300; font-weight: 700; }
+
+/* ================= Tappa 11: foto e scansioni dei moduli ================= */
+.miniatura {
+  flex: none; width: 46px; height: 60px; object-fit: cover;
+  border: 1px solid var(--linea); border-radius: 6px; background: #fff;
+}
+.tasto-riga { flex-basis: 100%; }
+.visore { margin: 0 0 14px; }
+.visore-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.visore-pagina { flex: 1 1 auto; font-weight: 700; }
+.tasto-visore {
+  min-height: 44px; min-width: 44px; padding: 0 12px;
+  border: 2px solid var(--linea); border-radius: 10px;
+  background: #fff; color: var(--testo);
+  font: inherit; font-size: 17px; font-weight: 700;
+}
+.tasto-visore:disabled { opacity: .4; }
+.visore-scatola {
+  max-height: 62vh; overflow: auto; -webkit-overflow-scrolling: touch;
+  border: 2px solid var(--linea); border-radius: 12px; background: #fff;
+}
+.visore-img { display: block; width: 100%; height: auto; }
+.visore-scatola.grande .visore-img { width: 250%; max-width: none; }
+.visore-errore { margin: 0 0 8px; color: var(--pericolo); font-weight: 700; }
+.foto-controllo {
+  position: sticky; top: var(--sotto-testata, 0px); z-index: 9;
+  margin: 0 -14px 14px; padding: 8px 14px;
+  background: var(--carta); border-bottom: 2px solid var(--linea);
+}
+.foto-controllo .visore { margin: 0; }
+.visore-compatto .visore-scatola { max-height: 36vh; }
+.tasti-pagine { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+.istruzioni-foto { margin: 0 0 10px; padding-left: 24px; font-size: 18px; }
+.istruzioni-foto li { margin-bottom: 6px; }
+.tasto-incolla { width: 100%; justify-content: center; margin: 4px 0 10px; }
+#tasto-senza-testo { width: 100%; justify-content: center; text-align: center; margin: 4px 0 18px; }
+.sezione-modulo.da-controllare > h2::after { content: " (da controllare)"; color: #7a4300; font-size: 17px; font-weight: 700; }

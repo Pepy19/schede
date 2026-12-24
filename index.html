@@ -138,6 +138,7 @@
     </header>
 
     <form id="modulo-bambino" class="pagina modulo" novalidate>
+      <section id="foto-controllo" class="foto-controllo" hidden></section>
       <section id="banner-carica" class="banner-carica" aria-live="polite" hidden></section>
       <h1 id="titolo-modulo" class="nome-grande">Aggiungi bambino</h1>
 
@@ -293,14 +294,56 @@
     </header>
     <div class="pagina">
       <h1 class="nome-grande">Carica moduli</h1>
-      <p class="nota-dati">Scegli i moduli C1 e C2 in PDF compilati al computer: puoi sceglierne tanti insieme.
-        L'app legge i campi, trova il bambino e ti fa controllare ogni modulo prima di salvarlo. I PDF restano sul telefono.</p>
-      <label for="file-moduli" class="tasto-grande tasto-file">Scegli i PDF</label>
-      <input id="file-moduli" class="nascosto" type="file" accept="application/pdf,.pdf" multiple tabindex="-1">
-      <p class="nota-dati">I moduli scritti a mano (scansioni o foto) non si possono leggere: inseriscili con Modifica.</p>
+      <p class="nota-dati">Scegli i moduli C1 e C2: PDF compilati al computer, PDF scansionati o foto dei moduli.
+        Puoi sceglierne tanti insieme. L'app legge quello che riesce, trova il bambino e ti fa controllare ogni modulo
+        prima di salvarlo. Tutto resta sul telefono.</p>
+      <label for="file-moduli" class="tasto-grande tasto-file">Scegli PDF o foto</label>
+      <input id="file-moduli" class="nascosto" type="file" accept="application/pdf,.pdf,image/*" multiple tabindex="-1">
+      <p class="nota-dati">Foto e scansioni: per ognuna copi il testo con il Testo Live dell'iPhone e lo incolli nell'app.
+        Le immagini si vedono solo durante il controllo e non vengono salvate.</p>
       <section id="esito-moduli" class="esito-moduli" aria-live="polite"></section>
       <div class="barra-salva">
         <button id="tasto-controlla-moduli" type="button" class="tasto-grande" hidden>Controlla e salva</button>
+      </div>
+    </div>
+  </main>
+
+  <main id="vista-foto" hidden>
+    <header class="testata testata-scheda">
+      <div class="riga-titolo">
+        <button type="button" class="indietro" data-indietro>‹ Moduli</button>
+        <svg class="puntini" viewBox="0 0 180 44" aria-hidden="true"><use href="#sette-punti"/></svg>
+      </div>
+    </header>
+    <div class="pagina">
+      <h1 class="nome-grande">Testo del modulo</h1>
+      <div id="visore-foto"></div>
+      <div class="tasti-pagine">
+        <label for="file-pagina" class="tasto-secondario">Aggiungi una pagina</label>
+        <input id="file-pagina" class="nascosto" type="file" accept="image/*" multiple tabindex="-1">
+        <button id="tasto-unisci" type="button" class="tasto-secondario" hidden>Unisci la foto che segue</button>
+      </div>
+      <ol class="istruzioni-foto">
+        <li>Apri la foto nell'app <b>Foto</b>, tocca il simbolo del Testo Live in basso a destra e poi <b>Copia tutto</b>.</li>
+        <li>Torna qui e tocca <b>Incolla</b>. Se il modulo ha più pagine, ripeti per ogni pagina: il testo si aggiunge in fondo.</li>
+      </ol>
+      <p class="nota-dati">Puoi provare anche qui sopra: tieni premuto su una scritta dell'immagine.</p>
+      <fieldset class="scelte scelte-tre">
+        <legend>Che modulo è? Se non lo sai, lo capisce l'app.</legend>
+        <label class="scelta"><input type="radio" name="tipo-foto" value="auto" checked> Non so</label>
+        <label class="scelta"><input type="radio" name="tipo-foto" value="C1"> C1</label>
+        <label class="scelta"><input type="radio" name="tipo-foto" value="C2"> C2</label>
+      </fieldset>
+      <button id="tasto-incolla-foto" type="button" class="tasto-secondario tasto-incolla">Incolla</button>
+      <label class="campo">
+        <span>Testo copiato dalla foto</span>
+        <textarea id="testo-foto" rows="8" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          placeholder="Incolla qui il testo copiato con il Testo Live"></textarea>
+      </label>
+      <button id="tasto-senza-testo" type="button" class="tasto-secondario">Continua senza testo (compilo io guardando l'immagine)</button>
+      <div class="barra-salva">
+        <p id="errore-testo-foto" class="errore-modulo" role="alert" hidden></p>
+        <button id="tasto-leggi-foto" type="button" class="tasto-grande">Leggi il testo</button>
       </div>
     </div>
   </main>
